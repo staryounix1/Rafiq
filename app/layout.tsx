@@ -1,0 +1,44 @@
+import type { Metadata, Viewport } from "next";
+import { Readex_Pro, Tajawal } from "next/font/google";
+import "./globals.css";
+
+const readex = Readex_Pro({
+  subsets: ["arabic", "latin"],
+  weight: ["300", "400", "500", "600", "700"],
+  variable: "--font-readex",
+  display: "swap",
+});
+
+const tajawal = Tajawal({
+  subsets: ["arabic", "latin"],
+  weight: ["300", "400", "500", "700", "800"],
+  variable: "--font-tajawal",
+  display: "swap",
+});
+
+export const metadata: Metadata = {
+  title: "رفيق — منظومة تعليمية متكاملة",
+  description:
+    "رفيق: تطبيق تعليمي عربي يربط الأسرة والمدرسة والتلميذ في تجربة واحدة دافئة وواضحة.",
+};
+
+export const viewport: Viewport = {
+  themeColor: "#004352",
+  width: "device-width",
+  initialScale: 1,
+};
+
+export default function RootLayout({
+  children,
+}: Readonly<{ children: React.ReactNode }>) {
+  return (
+    <html
+      lang="ar"
+      dir="rtl"
+      data-scroll-behavior="smooth"
+      className={`${readex.variable} ${tajawal.variable}`}
+    >
+      <body>{children}</body>
+    </html>
+  );
+}

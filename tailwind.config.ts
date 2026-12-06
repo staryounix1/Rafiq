@@ -1,0 +1,89 @@
+import type { Config } from "tailwindcss";
+
+const config: Config = {
+  content: ["./app/**/*.{ts,tsx}", "./components/**/*.{ts,tsx}", "./lib/**/*.{ts,tsx}"],
+  theme: {
+    extend: {
+      colors: {
+        ink: "#191C1C",
+        muted: "#40484B",
+        outline: "#5B6467",
+        line: "#BFC8CC",
+        brand: {
+          DEFAULT: "#004352",
+          soft: "#E7F1F3",
+          mid: "#0F5C6E",
+          tint: "#D6E8EC",
+        },
+        coral: {
+          DEFAULT: "#E05A47",
+          deep: "#AB3425",
+          ink: "#680200",
+          soft: "#FFEDEA",
+          wash: "#FFF6F4",
+        },
+        amber: {
+          DEFAULT: "#F59E0B",
+          deep: "#5C3305",
+          ink: "#4C2700",
+          soft: "#FFEEE2",
+        },
+        success: {
+          DEFAULT: "#146C43",
+          ink: "#0A3622",
+          soft: "#D1F2E0",
+        },
+        danger: {
+          DEFAULT: "#BA1A1A",
+          soft: "#FFDAD6",
+          ink: "#93000A",
+        },
+        surface: {
+          DEFAULT: "#F8FAF9",
+          low: "#F2F4F3",
+          mid: "#ECEEED",
+          high: "#E6E9E8",
+        },
+      },
+      fontFamily: {
+        display: ["var(--font-readex)", "Tahoma", "sans-serif"],
+        sans: ["var(--font-tajawal)", "Tahoma", "sans-serif"],
+        mono: ["var(--font-plex)", "monospace"],
+      },
+      borderRadius: {
+        DEFAULT: "10px",
+        sm: "6px",
+        md: "14px",
+        lg: "16px",
+        xl: "20px",
+      },
+      transitionDuration: { state: "120ms", enter: "220ms" },
+      boxShadow: {
+        card: "0 1px 0 rgba(25,28,28,0.04)",
+        float: "0 12px 32px -12px rgba(0,67,82,0.28)",
+        nav: "0 -8px 24px -18px rgba(25,28,28,0.45)",
+      },
+      keyframes: {
+        rise: {
+          "0%": { opacity: "0", transform: "translateY(10px)" },
+          "100%": { opacity: "1", transform: "translateY(0)" },
+        },
+        pop: {
+          "0%": { opacity: "0", transform: "scale(.94)" },
+          "100%": { opacity: "1", transform: "scale(1)" },
+        },
+        grow: {
+          "0%": { width: "0%" },
+        },
+      },
+      animation: {
+        rise: "rise 220ms cubic-bezier(0.2,0,0,1) both",
+        pop: "pop 220ms cubic-bezier(0.2,0,0,1) both",
+        grow: "grow 700ms cubic-bezier(0.2,0,0,1) both",
+      },
+    },
+  },
+  plugins: [],
+};
+
+export default config;
