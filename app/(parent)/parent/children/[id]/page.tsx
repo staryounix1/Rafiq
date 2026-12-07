@@ -6,6 +6,12 @@ import { TopBar } from "@/components/top-bar";
 import { Avatar, Badge, Progress, Screen, SectionHead, Stat, toneStyles } from "@/components/ui";
 import { achievements, children } from "@/lib/data";
 
+export const dynamicParams = false;
+
+export function generateStaticParams() {
+  return children.map(({ id }) => ({ id }));
+}
+
 export default async function ChildProfilePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const child = children.find((c) => c.id === id);

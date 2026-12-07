@@ -5,6 +5,12 @@ import { TopBar } from "@/components/top-bar";
 import { Badge, Progress, Screen, toneStyles } from "@/components/ui";
 import { lessons, subjects } from "@/lib/data";
 
+export const dynamicParams = false;
+
+export function generateStaticParams() {
+  return lessons.map(({ id }) => ({ id }));
+}
+
 export default async function StudentLessonPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const lesson = lessons.find((l) => l.id === id);

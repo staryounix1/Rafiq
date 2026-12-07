@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Icon } from "@/components/icon";
 import { TopBar } from "@/components/top-bar";
 import { Badge, Progress, Screen, SectionHead, toneStyles } from "@/components/ui";
+import { PublishedLessons } from "@/components/published-lessons";
 import { lessons, subjects } from "@/lib/data";
 
 export default function ParentLessonsPage() {
@@ -60,6 +61,8 @@ export default function ParentLessonsPage() {
             );
           })}
         </div>
+
+        <PublishedLessons audience="parent" />
 
         <SectionHead title="غداً" />
         <div className="card flex items-center gap-3">

@@ -6,6 +6,12 @@ import { TopBar } from "@/components/top-bar";
 import { Badge, EmptyState, Progress, Screen, SectionHead, Stat, toneStyles } from "@/components/ui";
 import { lessons, subjects } from "@/lib/data";
 
+export const dynamicParams = false;
+
+export function generateStaticParams() {
+  return subjects.map(({ id }) => ({ subject: id }));
+}
+
 export default async function SubjectPage({ params }: { params: Promise<{ subject: string }> }) {
   const { subject } = await params;
   const s = subjects.find((x) => x.id === subject);

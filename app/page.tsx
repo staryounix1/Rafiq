@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Icon } from "@/components/icon";
 import { Wordmark } from "@/components/logo";
 import { Screen } from "@/components/ui";
+import { VersionLine } from "@/components/version-line";
 
 const roles = [
   {
@@ -122,9 +123,7 @@ export default function Home() {
           ))}
         </div>
 
-        <p className="mt-7 text-center text-[10.5px] leading-5 text-outline">
-          رفيق · الإصدار ١.٠ — صُنع بحبّ للمدرسة المغربية
-        </p>
+        <VersionLine text="رفيق · الإصدار ١.١ — صُنع بحبّ للمدرسة المغربية" />
       </main>
     </Screen>
   );

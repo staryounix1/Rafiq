@@ -12,6 +12,12 @@ const statusLabel = {
   support: { label: "دعم", tone: "coral" as const },
 };
 
+export const dynamicParams = false;
+
+export function generateStaticParams() {
+  return classes.map(({ id }) => ({ id }));
+}
+
 export default async function ClassPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const cls = classes.find((c) => c.id === id);

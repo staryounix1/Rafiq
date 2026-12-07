@@ -1,5 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Readex_Pro, Tajawal } from "next/font/google";
+import { ContentProvider } from "@/lib/content/provider";
+import { VolumeGate } from "@/components/volume-gate";
 import "./globals.css";
 
 const readex = Readex_Pro({
@@ -38,7 +40,12 @@ export default function RootLayout({
       data-scroll-behavior="smooth"
       className={`${readex.variable} ${tajawal.variable}`}
     >
-      <body>{children}</body>
+      <body>
+        <ContentProvider>
+          <VolumeGate />
+          {children}
+        </ContentProvider>
+      </body>
     </html>
   );
 }
