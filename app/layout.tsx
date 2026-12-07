@@ -1,6 +1,8 @@
 import type { Metadata, Viewport } from "next";
 import { Readex_Pro, Tajawal } from "next/font/google";
 import { ContentProvider } from "@/lib/content/provider";
+import { AppConfigProvider } from "@/lib/app-config";
+import { MaintenanceBanner } from "@/components/maintenance-banner";
 import { VolumeGate } from "@/components/volume-gate";
 import "./globals.css";
 
@@ -42,8 +44,11 @@ export default function RootLayout({
     >
       <body>
         <ContentProvider>
-          <VolumeGate />
-          {children}
+          <AppConfigProvider>
+            <VolumeGate />
+            <MaintenanceBanner />
+            {children}
+          </AppConfigProvider>
         </ContentProvider>
       </body>
     </html>

@@ -4,6 +4,7 @@ import { Icon } from "@/components/icon";
 import { TopBar } from "@/components/top-bar";
 import { Avatar, Badge, Progress, Screen, SectionHead, toneStyles } from "@/components/ui";
 import { children } from "@/lib/data";
+import { LinkedChildren } from "@/components/platform/linked-children";
 
 export default function ParentChildrenPage() {
   return (
@@ -93,6 +94,11 @@ export default function ParentChildrenPage() {
               </div>
             );
           })}
+        </div>
+
+        <SectionHead title="الحسابات المرتبطة في قاعدة البيانات" action="مباشر" />
+        <div className="card mb-2">
+          <LinkedChildren />
         </div>
 
         <SectionHead title="دعوة ربط جديدة" />

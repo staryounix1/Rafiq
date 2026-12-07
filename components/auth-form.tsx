@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { Icon } from "./icon";
+import { rememberPlatformLogin } from "./platform/account-gate";
 
 type Variant = "parent-login" | "parent-signup" | "teacher-login" | "teacher-signup" | "student-invite";
 
@@ -32,6 +33,14 @@ export function AuthForm({ variant }: { variant: Variant }) {
     if (isStudent && code.replace(/\D/g, "").length !== 6) {
       setError("أدخل رمزاً من 6 أرقام يظهر في بطاقة الدعوة.");
       return;
+    }
+    const data = new FormData(e.currentTarget);
+    if (isStudent) {
+      rememberPlatformLogin("student", code.replace(/\D/g, ""));
+    } else if (variant.startsWith("parent")) {
+      rememberPlatformLogin("parent", String(data.get("email") ?? ""));
+    } else {
+      rememberPlatformLogin("teacher", String(data.get("email") ?? ""));
     }
     setLoading(true);
     window.setTimeout(() => router.push(targets[variant]), 650);

@@ -7,15 +7,72 @@ import { Icon } from "@/components/icon";
 import { Wordmark } from "@/components/logo";
 import { AdminProvider, useAdmin } from "@/lib/admin/auth";
 
-const nav = [
-  { href: "/admin", label: "نظرة عامة", icon: "chart" },
-  { href: "/admin/years", label: "السنوات الدراسية", icon: "calendar" },
-  { href: "/admin/levels", label: "المستويات", icon: "layers" },
-  { href: "/admin/subjects", label: "المواد", icon: "book" },
-  { href: "/admin/units", label: "الوحدات", icon: "list" },
-  { href: "/admin/lessons", label: "الدروس", icon: "book-open" },
-  { href: "/admin/audit", label: "سجل العمليات", icon: "shield" },
+const navGroups: { title?: string; items: { href: string; label: string; icon: string }[] }[] = [
+  {
+    items: [{ href: "/admin", label: "نظرة عامة", icon: "chart" }],
+  },
+  {
+    title: "الإدارة العامة",
+    items: [
+      { href: "/admin/analytics", label: "الإحصائيات والمراقبة", icon: "trending" },
+      { href: "/admin/settings", label: "إعدادات التطبيق", icon: "sparkles" },
+      { href: "/admin/settings/languages", label: "اللغات والترجمات", icon: "languages" },
+      { href: "/admin/settings/points", label: "النقاط والباقات", icon: "medal" },
+      { href: "/admin/settings/backups", label: "النسخ الاحتياطي", icon: "save" },
+      { href: "/admin/releases", label: "الإصدارات والمزايا", icon: "layers" },
+      { href: "/admin/security", label: "الأمان والسجلات", icon: "shield" },
+    ],
+  },
+  {
+    title: "المحتوى التعليمي",
+    items: [
+      { href: "/admin/years", label: "السنوات الدراسية", icon: "calendar" },
+      { href: "/admin/levels", label: "المستويات", icon: "layers" },
+      { href: "/admin/subjects", label: "المواد", icon: "book" },
+      { href: "/admin/units", label: "الوحدات", icon: "list" },
+      { href: "/admin/lessons", label: "الدروس", icon: "book-open" },
+      { href: "/admin/experience", label: "تجربة الدرس التفاعلية", icon: "sparkles" },
+    ],
+  },
+  {
+    title: "المستخدمون والحسابات",
+    items: [
+      { href: "/admin/users", label: "نظرة عامة", icon: "users" },
+      { href: "/admin/users/parents", label: "الآباء والأمهات", icon: "users" },
+      { href: "/admin/users/students", label: "الأطفال والتلاميذ", icon: "graduation" },
+      { href: "/admin/users/teachers", label: "الأساتذة", icon: "school" },
+      { href: "/admin/users/roles", label: "الأدوار والصلاحيات", icon: "shield" },
+      { href: "/admin/users/reports", label: "الحسابات المبلَّغ عنها", icon: "warning" },
+      { href: "/admin/users/support", label: "طلبات الدعم", icon: "message" },
+    ],
+  },
+  {
+    title: "منصة الأستاذ",
+    items: [
+      { href: "/admin/teacher-platform", label: "لوحة المتابعة", icon: "target" },
+      { href: "/admin/teacher-platform/classes", label: "الأقسام", icon: "layers" },
+      { href: "/admin/teacher-platform/attendance", label: "الحضور والغياب", icon: "calendar" },
+      { href: "/admin/teacher-platform/assessments", label: "التقييمات", icon: "medal" },
+      { href: "/admin/teacher-platform/reports", label: "التقارير المرسلة", icon: "send" },
+    ],
+  },
+  {
+    title: "الإشعارات والرسائل",
+    items: [
+      { href: "/admin/notifications", label: "الإعلانات والإشعارات", icon: "bell" },
+      { href: "/admin/notifications/templates", label: "قوالب الرسائل", icon: "mail" },
+    ],
+  },
+  {
+    title: "النظام",
+    items: [{ href: "/admin/audit", label: "سجل العمليات", icon: "shield" }],
+  },
 ];
+
+function isActive(pathname: string, href: string) {
+  if (href === "/admin" || href === "/admin/users" || href === "/admin/teacher-platform") return pathname === href;
+  return pathname === href || pathname.startsWith(`${href}/`);
+}
 
 function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const pathname = usePathname();
@@ -28,24 +85,31 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
         <span className="rounded-full border border-white/25 px-2 py-0.5 text-[10px] font-bold tracking-wide text-white/80">ADMIN</span>
       </div>
 
-      <nav className="flex-1 space-y-0.5 overflow-y-auto px-2" aria-label="أقسام لوحة التحكم">
-        {nav.map((item) => {
-          const active = item.href === "/admin" ? pathname === "/admin" : pathname.startsWith(item.href);
-          return (
-            <Link
-              key={item.href}
-              href={item.href}
-              onClick={onNavigate}
-              aria-current={active ? "page" : undefined}
-              className={`flex items-center gap-3 rounded-md px-3 py-2.5 text-[13px] font-semibold transition ${
-                active ? "bg-white/12 text-white" : "text-white/70 hover:bg-white/8 hover:text-white"
-              }`}
-            >
-              <Icon name={item.icon} className="h-[18px] w-[18px]" />
-              {item.label}
-            </Link>
-          );
-        })}
+      <nav className="flex-1 space-y-4 overflow-y-auto px-2 pb-4" aria-label="أقسام لوحة التحكم">
+        {navGroups.map((group, gi) => (
+          <div key={group.title ?? `group-${gi}`} className="space-y-0.5">
+            {group.title ? (
+              <p className="px-3 pb-1 pt-2 text-[10px] font-bold uppercase tracking-wider text-white/40">{group.title}</p>
+            ) : null}
+            {group.items.map((item) => {
+              const active = isActive(pathname, item.href);
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  onClick={onNavigate}
+                  aria-current={active ? "page" : undefined}
+                  className={`flex items-center gap-3 rounded-md px-3 py-2 text-[13px] font-semibold transition ${
+                    active ? "bg-white/12 text-white" : "text-white/70 hover:bg-white/8 hover:text-white"
+                  }`}
+                >
+                  <Icon name={item.icon} className="h-[18px] w-[18px]" />
+                  {item.label}
+                </Link>
+              );
+            })}
+          </div>
+        ))}
       </nav>
 
       <div className="border-t border-white/15 p-3">

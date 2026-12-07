@@ -8,6 +8,7 @@ import { TopBar } from "@/components/top-bar";
 import { Badge, Screen } from "@/components/ui";
 import { LessonRenderer } from "@/components/lesson-renderer";
 import { useContent } from "@/lib/content/provider";
+import { useFeatureFlag } from "@/lib/app-config";
 
 export function LessonView({ back, audience }: { back: string; audience: "student" | "parent" }) {
   return (
@@ -22,6 +23,7 @@ function View({ back, audience }: { back: string; audience: "student" | "parent"
   const id = params.get("id") ?? "";
   const { lessonById, lessonBySlug, loading, offline } = useContent();
   const lesson = lessonById(id) ?? lessonBySlug(id);
+  const interactiveLessons = useFeatureFlag("interactive_lessons");
 
   if (!lesson) {
     return (
@@ -87,10 +89,21 @@ function View({ back, audience }: { back: string; audience: "student" | "parent"
           </div>
         ) : null}
 
+        {interactiveLessons ? (
+          <Link href={`/${audience}/lessons/experience?id=${lesson.id}`} className="btn mt-5 w-full">
+            <Icon name="play" size={15} />
+            ابدأ التجربة التفاعلية
+          </Link>
+        ) : (
+          <p className="mt-5 rounded-md bg-surface-low px-3 py-2 text-center text-[12px] text-outline">
+            التجربة التفاعلية موقوفة مؤقتًا من الإدارة.
+          </p>
+        )}
+
         {audience === "student" && lesson.id === "geometry-areas" ? (
-          <Link href="/student/quiz/geometry-areas" className="btn mt-5 w-full">
+          <Link href="/student/quiz/geometry-areas" className="btn-soft mt-2 w-full">
             <Icon name="zap" size={15} />
-            ابدأ التحدّي
+            ابدأ التحدّي السريع
           </Link>
         ) : null}
 

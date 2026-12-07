@@ -44,6 +44,7 @@ type Props = {
   filter?: FilterDef;
   addLabel?: string;
   emptyDesc?: string;
+  head?: boolean;
   onChanged?: () => void;
 };
 
@@ -59,6 +60,7 @@ export function ResourcePage({
   filter,
   addLabel = "إضافة",
   emptyDesc,
+  head = true,
   onChanged,
 }: Props) {
   const [rows, setRows] = useState<Record<string, any>[]>([]);
@@ -139,6 +141,7 @@ export function ResourcePage({
       let v = values[f.name];
       if (f.type === "number") v = v === "" || v === null ? 0 : Number(v);
       if (f.type === "date" && v === "") v = null;
+      if (f.type === "select" && v === "") v = null;
       payload[f.name] = v;
     });
 
@@ -180,15 +183,17 @@ export function ResourcePage({
 
   return (
     <div className="space-y-4">
-      <PageHead
-        title={title}
-        sub={sub}
-        action={
-          <Btn icon="plus" onClick={openCreate}>
-            {addLabel}
-          </Btn>
-        }
-      />
+      {head ? (
+        <PageHead
+          title={title}
+          sub={sub}
+          action={
+            <Btn icon="plus" onClick={openCreate}>
+              {addLabel}
+            </Btn>
+          }
+        />
+      ) : null}
 
       {flash ? <Notice tone="success">{flash}</Notice> : null}
 
