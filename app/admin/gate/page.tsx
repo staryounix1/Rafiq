@@ -10,7 +10,7 @@ type Step = "credentials" | "password" | "done";
 export default function AdminGatePage() {
   const router = useRouter();
   const [step, setStep] = useState<Step>("credentials");
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState("admin@rafiq.ma");
   const [password, setPassword] = useState("");
   const [nextPassword, setNextPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -46,7 +46,7 @@ export default function AdminGatePage() {
       });
 
       if (signInError || !data.user) {
-        await logAttempt(false, signInError?.message ?? "invalid_credentials");
+        void logAttempt(false, signInError?.message ?? "invalid_credentials");
         setError(
           signInError?.message.includes("Invalid login credentials")
             ? "بيانات الدخول غير صحيحة."
@@ -64,13 +64,13 @@ export default function AdminGatePage() {
         .maybeSingle();
 
       if (profileError || !profile || !profile.is_super_admin || !profile.active) {
-        await logAttempt(false, "not_super_admin");
+        void logAttempt(false, "not_super_admin");
         await supabase.auth.signOut();
         setError("هذا الحساب لا يملك صلاحية الدخول إلى لوحة التحكم.");
         return;
       }
 
-      await logAttempt(true);
+      void logAttempt(true);
 
       if (profile.must_change_password) {
         setStep("password");
@@ -80,6 +80,8 @@ export default function AdminGatePage() {
 
       await supabase.rpc("record_admin_login");
       router.replace("/admin");
+    } catch {
+      setError("تعذّر الاتصال بالخادم. تحقق من اتصال الإنترنت وحاول مجددًا.");
     } finally {
       setBusy(false);
     }
@@ -112,6 +114,8 @@ export default function AdminGatePage() {
       }
       setStep("done");
       setTimeout(() => router.replace("/admin"), 900);
+    } catch {
+      setError("تعذّر الاتصال بالخادم. تحقّق من الشبكة وحاول مجددًا.");
     } finally {
       setBusy(false);
     }
