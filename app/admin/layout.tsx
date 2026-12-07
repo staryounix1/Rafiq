@@ -70,8 +70,9 @@ const navGroups: { title?: string; items: { href: string; label: string; icon: s
 ];
 
 function isActive(pathname: string, href: string) {
-  if (href === "/admin" || href === "/admin/users" || href === "/admin/teacher-platform") return pathname === href;
-  return pathname === href || pathname.startsWith(`${href}/`);
+  const path = pathname.replace(/\/+$/, "") || "/";
+  if (href === "/admin" || href === "/admin/users" || href === "/admin/teacher-platform") return path === href;
+  return path === href || path.startsWith(`${href}/`);
 }
 
 function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
@@ -139,7 +140,7 @@ function Shell({ children }: { children: React.ReactNode }) {
   const { profile, loading, error } = useAdmin();
   const [drawer, setDrawer] = useState(false);
   const pathname = usePathname();
-  const isGate = pathname === "/admin/gate";
+  const isGate = pathname.replace(/\/+$/, "") === "/admin/gate";
 
   useEffect(() => {
     setDrawer(false);

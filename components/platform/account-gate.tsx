@@ -32,26 +32,28 @@ export function rememberPlatformLogin(role: PlatformRole, handle: string) {
 
 export function usePlatformAccount(role: PlatformRole) {
   const [account, setAccount] = useState<PlatformAccount | null>(null);
+  const [handle, setHandle] = useState("");
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     let alive = true;
     (async () => {
-      let handle = "";
+      let stored = "";
       try {
-        handle = window.localStorage.getItem(storageKey[role]) ?? "";
+        stored = window.localStorage.getItem(storageKey[role]) ?? "";
       } catch {
         /* ignore */
       }
-      if (!handle || !supabaseConfigured) {
+      if (!stored || !supabaseConfigured) {
         if (alive) setLoading(false);
         return;
       }
       const { data, error } = await supabase.rpc("check_platform_account", {
         p_role: role,
-        p_handle: handle,
+        p_handle: stored,
       });
       if (!alive) return;
+      setHandle(stored);
       setAccount(error || !data ? null : (data as PlatformAccount));
       setLoading(false);
     })();
@@ -60,7 +62,32 @@ export function usePlatformAccount(role: PlatformRole) {
     };
   }, [role]);
 
-  return { account, loading };
+  return { account, handle, loading };
+}
+
+/** Confirms the account exists for a short moment, then fades out of the way. */
+function VerifiedBanner({ name }: { name: string }) {
+  const [visible, setVisible] = useState(false);
+
+  useEffect(() => {
+    setVisible(true);
+    const timer = window.setTimeout(() => setVisible(false), 5000);
+    return () => window.clearTimeout(timer);
+  }, [name]);
+
+  if (!visible) return null;
+
+  return (
+    <div className="mx-auto w-full max-w-[1100px] px-4 pt-3">
+      <div
+        role="status"
+        className="flex animate-rise items-center gap-2 rounded-lg bg-success-soft px-3 py-2 text-[12px] font-bold text-success-ink transition-opacity duration-500"
+      >
+        <Icon name="check-circle" className="h-4 w-4" />
+        الحساب موثّق: {name}
+      </div>
+    </div>
+  );
 }
 
 /** Shows whether the signed-in account is active; suspended accounts are blocked. */
@@ -88,14 +115,7 @@ export function PlatformAccountGate({ role, children }: { role: PlatformRole; ch
 
   return (
     <>
-      {account ? (
-        <div className="mx-auto w-full max-w-[1100px] px-4 pt-3">
-          <div className="flex items-center gap-2 rounded-lg bg-success-soft px-3 py-2 text-[12px] font-bold text-success-ink">
-            <Icon name="check-circle" className="h-4 w-4" />
-            الحساب موثّق في قاعدة البيانات: {account.name}
-          </div>
-        </div>
-      ) : null}
+      {account ? <VerifiedBanner name={account.name} /> : null}
       {children}
     </>
   );
