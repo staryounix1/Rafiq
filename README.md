@@ -39,6 +39,33 @@ NEXT_PUBLIC_SUPABASE_ANON_KEY=<publishable-key>
 
 المخطّط والبيانات الأولية في `supabase/migrations/0001_admin_content.sql` (مخطط `rafiq`)، ويُطبَّق عبر Management API أو `psql`.
 
+### ترحيلات قاعدة البيانات
+
+ملفات المخطّط في `supabase/migrations/` مرقّمة `0001`…`0015`، وملفات التراجع في `supabase/rollback/`. أسماء الملفات الحالية ثابتة: إعادة التسمية تكسر مطابقة النسخ المسجّلة.
+
+`0015` يجعل `rafiq.student_attempts` للقراءة فقط أمام أدوار الـAPI: تُكتب المحاولة عبر `rafiq.submit_student_answer` التي تصحّح الإجابة على الخادم من مفتاح الإجابة، وتقبل فقط سؤالًا في درس منشور بمستوى التلميذ. مفتاح الإجابة لم يعد يُقرأ من الجدول؛ التلميذ يقرأ عبر `rafiq.student_questions` (بلا `answer`) والمدير عبر `rafiq.lesson_question_bank`، وقراءة المدير لإتقان تلميذ تُسجَّل في `rafiq.admin_audit_log`.
+
+مسار Supabase CLI (يسجّل النسخ تلقائيًا في `supabase_migrations.schema_migrations`):
+
+```bash
+supabase init                      # يُنشئ supabase/config.toml (غير موجود في المستودع حاليًا)
+supabase link --project-ref <ref>
+supabase db push --dry-run
+supabase db push
+```
+
+المسار اليدوي (Management API أو `psql`): الترحيل لا يسجّل نفسه، فالتسجيل مسؤوليتك، ويجب أن يقع داخل معاملة الترحيل نفسها حتى لا يبقى مخطّط مطبَّق بلا سجل أو سجل بلا مخطّط:
+
+```sql
+begin;
+-- عبارات ملف الترحيل
+insert into supabase_migrations.schema_migrations (version, statements, name)
+values ('0013', array['<عبارات ملف 0013>'], 'lesson_progress_identity');
+commit;
+```
+
+الأعمدة الثلاثة المعتمدة: `version` (بادئة اسم الملف، `0013`)، `statements` (مصفوفة عبارات الترحيل)، `name` (ما بعد البادئة، `lesson_progress_identity`). أي أعمدة إضافية يضيفها CLI غير معتمدة هنا. إن لم يكن الجدول موجودًا بعد، تُتحقَّق بنيته من مصدر CLI الرسمي قبل إنشائه يدويًا بدل التخمين.
+
 ```bash
 # APK (أندرويد، Capacitor 7)
 npm run build && npx cap sync android && (cd android && ./gradlew assembleRelease)
