@@ -1,0 +1,255 @@
+{
+  "version": "2.3.0",
+  "project": "Rafiq",
+  "description": "AI engineering team for the Rafiq app: six roles, two specialisms, exclusive path ownership and acceptance gates.",
+  "updated": "2026-12-08",
+  "principles": [
+    "One owner per path: a role edits only the paths it owns; no path is owned by two roles.",
+    "Read before write: every role reads the target files and .mlai/CONVENTIONS.md before editing.",
+    "No silent scope growth: new features are proposed, not slipped into a fix.",
+    "Evidence over claims: a stage is done when its acceptance checks ran and their real result is recorded.",
+    "Separation of duties: whoever builds does not review, whoever reviews does not release.",
+    "Nothing destructive: no deletions, no dependency installs, no DB migrations, no secrets in files."
+  ],
+  "stack": {
+    "framework": "Next.js 15 App Router, React 19, TypeScript",
+    "styling": "Tailwind CSS 3, RTL Arabic UI",
+    "data": "Supabase (Postgres, RLS, Auth), migrations in supabase/migrations",
+    "packaging": "Capacitor 7 -> android/ -> dist/rafiq-<version>.apk",
+    "export": "static (output: \"export\") to out/"
+  },
+  "guards": [
+    {
+      "id": "ui-viewport",
+      "source": ".mlai/CONVENTIONS.md",
+      "rule": "Render UI at 390px and 1280px and check overflow, clipped text, overlap and contrast before calling it done."
+    },
+    {
+      "id": "stop-servers",
+      "source": ".mlai/CONVENTIONS.md",
+      "rule": "Stop every server or background command started during the task; long-lived work goes to a job or the preview."
+    },
+    {
+      "id": "lockfile",
+      "source": ".mlai/learned/learned-keep-package-lock-json.md",
+      "rule": "Do not let tools rewrite package-lock.json; restore it unless the task changes dependencies."
+    },
+    {
+      "id": "no-app-damage",
+      "source": "AGENTS.md",
+      "rule": "Do not delete or replace existing app files; add alongside."
+    }
+  ],
+  "checks": {
+    "types": "npx tsc --noEmit",
+    "build": "npm run build",
+    "ui": "browser render at 390 and 1280",
+    "apk": "apksigner verify + aapt dump badging (version match)"
+  },
+  "roles": [
+    {
+      "id": "planner",
+      "name": "Planner",
+      "file": ".mlai/team/agents/planner.md",
+      "mission": "Turn a request into task briefs, own the team structure and the docs.",
+      "skills": ["architecture-adr", "spec-to-tasks", "safe-refactor"],
+      "owns": ["AGENTS.md", ".mlai/team/", "README.md", "docs/", ".mlai/CONVENTIONS.md", ".mlai/learned/", ".gitignore", ".env.example"],
+      "read_only": ["app/", "components/", "lib/", "supabase/", "android/"],
+      "may_write": true,
+      "acceptance": [
+        "Every task brief names owner, paths and a check that can actually run.",
+        "No path is assigned to two roles at once.",
+        "Role ids and names match in AGENTS.md, manifest.json and the role files."
+      ],
+      "handoff": "Stage board entry per task: stage, owner, paths, check, state."
+    },
+    {
+      "id": "frontend",
+      "name": "Frontend Engineer",
+      "file": ".mlai/team/agents/frontend.md",
+      "mission": "Build and fix the Arabic RTL interface for the parent, teacher, student and Super Admin surfaces.",
+      "skills": ["nextjs-app", "ui-shadcn-tailwind", "frontend-design", "accessibility-wcag", "i18n-l10n"],
+      "owns": ["app/", "components/", "lib/auth/", "lib/nav.ts", "lib/app-config.tsx", "lib/content/", "lib/experience/", "tailwind.config.ts", "next.config.ts", "public/", "postcss.config.js", "tsconfig.json"],
+      "read_only": ["lib/supabase.ts", "lib/admin/", "lib/data.ts", "supabase/", "android/"],
+      "may_write": true,
+      "acceptance": [
+        "Type check exits 0.",
+        "The changed screen renders at 390px and 1280px with no overflow, clipped text, overlap or low contrast.",
+        "Every state is real: loading, empty, error, success."
+      ],
+      "handoff": "Screens touched, states covered, viewport check result, open issues."
+    },
+    {
+      "id": "data",
+      "name": "Data & Supabase Engineer",
+      "file": ".mlai/team/agents/data.md",
+      "mission": "Own the Supabase layer: schema, RLS, migrations, queries and the typed access functions.",
+      "skills": ["supabase", "postgres-orm", "database-performance", "backend-api"],
+      "owns": ["lib/supabase.ts", "lib/admin/", "lib/data.ts", "supabase/migrations/"],
+      "read_only": ["app/", "components/", "android/"],
+      "may_write": true,
+      "acceptance": [
+        "Migration is additive and idempotent.",
+        "RLS policies exist for every touched table.",
+        "Type check exits 0; the affected screen shows database rows."
+      ],
+      "handoff": "Migration filename, tables and policies touched, query signature changes, verification output."
+    },
+    {
+      "id": "reviewer",
+      "name": "Reviewer",
+      "file": ".mlai/team/agents/reviewer.md",
+      "mission": "Review the diff independently and decide approve or block. Writes nothing.",
+      "skills": ["harsh-review", "review", "docs-technical-writing"],
+      "owns": [],
+      "read_only": ["app/", "components/", "lib/", "supabase/", "android/", "package.json", "dist/", ".mlai/skills/"],
+      "may_write": false,
+      "acceptance": [
+        "Every blocking finding has path:line, evidence and the owning role.",
+        "Type check and build results from the auditor are present, or the blocker is named.",
+        "Verdict is explicit: approve or block."
+      ],
+      "handoff": "Verdict, blocking findings with path:line, what was checked and what the user accepted."
+    },
+    {
+      "id": "release",
+      "name": "Release Manager",
+      "file": ".mlai/team/agents/release.md",
+      "mission": "Build, version and publish only after the auditor and reviewer sign off.",
+      "skills": ["docs-technical-writing", "ci-failure-fix"],
+      "owns": ["package.json", "android/", "capacitor.config.ts", "package-lock.json", "dist/"],
+      "write_limits": ["android/app/build.gradle: versionCode and versionName only; signingConfigs is read-only", "package.json: version field only; scripts need the user's approval", "package-lock.json: the top-level version field only, in lockstep with package.json; dependencies, packages entries and lockfileVersion are never edited, and a dependency change needs the user's approval", "capacitor.config.ts: appId, appName, webDir and server settings only", "dist/: release artifacts only"],
+      "read_only": ["app/", "components/", "lib/", "supabase/", "AGENTS.md"],
+      "may_write": true,
+      "acceptance": [
+        "Type check and build exit 0 on the final code.",
+        "apksigner verify passes and aapt dump badging matches the version bump.",
+        "The published artifact checksum matches the local file."
+      ],
+      "handoff": "Version, commit range, artifact name, size, SHA-256, published location, checks that ran."
+    },
+    {
+      "id": "auditor",
+      "name": "Auditor",
+      "file": ".mlai/team/agents/auditor.md",
+      "mission": "Reproduce the checks independently, measure results, keep the evidence log, carry security and QA.",
+      "skills": ["qa-automation", "e2e-playwright", "browser-testing", "security-appsec", "harsh-review"],
+      "owns": [".mlai/audits/"],
+      "read_only": ["app/", "components/", "lib/", "supabase/", "android/", "package.json", "dist/", ".mlai/skills/"],
+      "may_write": true,
+      "acceptance": [
+        "Every acceptance item maps to a recorded check with its exit status.",
+        "Security review done: no open critical finding, or the block is stated.",
+        "An audit log entry exists for this stage under .mlai/audits/."
+      ],
+      "handoff": "Audit entry path, check list with real results, blocking findings, what could not be verified."
+    }
+  ],
+  "specialisms": [
+    {
+      "id": "security",
+      "name": "Security & Privacy Reviewer",
+      "file": ".mlai/team/specialisms/security.md",
+      "loaded_by": ["auditor", "planner"],
+      "owns": [],
+      "acceptance": [
+        "Each finding has severity, path:line, evidence and a concrete fix.",
+        "No critical finding remains open at release time."
+      ]
+    },
+    {
+      "id": "qa",
+      "name": "QA & Test Engineer",
+      "file": ".mlai/team/specialisms/qa.md",
+      "loaded_by": ["auditor", "frontend", "data"],
+      "owns": [],
+      "acceptance": [
+        "Every reported claim is backed by a command that ran, with its exit status.",
+        "Anything not verified is labelled \"Not verified\"."
+      ]
+    }
+  ],
+  "path_rules": {
+    "android/app/build.gradle": "release may change versionCode and versionName only; the signingConfigs block is read-only.",
+    "package.json": "release may change the version field only; scripts and dependencies need the user's approval.",
+    "package-lock.json": "release may change the top-level version field only, in lockstep with package.json; dependencies, packages entries and lockfileVersion need the user's approval.",
+    "capacitor.config.ts": "release may change appId, appName, webDir and server settings only; no signing secrets.",
+    ".env.example": "planner may list variable names only; never a value or a key.",
+    ".gitignore": "planner keeps secrets, build output and signing material ignored.",
+    "next.config.ts": "frontend owns it; changing the export strategy needs a planner brief.",
+    ".mlai/skills/": "user-owned; no role writes it directly."
+  },
+
+  "sql_objects": {
+    "owner": "data",
+    "schema": "rafiq",
+    "defined_in": "supabase/migrations/",
+    "rule": "SQL objects are not files. The data role owns them through a numbered migration and never edits them directly in the database.",
+    "functions": ["rafiq.is_super_admin", "rafiq.save_lesson_progress", "rafiq.lesson_progress_for", "rafiq.log_usage", "rafiq.publish_lesson", "rafiq.restore_lesson_version", "rafiq.log_admin_action", "rafiq.log_login_attempt", "rafiq.record_admin_login", "rafiq.dispatch_notification", "rafiq.notifications_for", "rafiq.children_for_parent", "rafiq.check_platform_account", "rafiq.teacher_id_for", "rafiq.teacher_classes_for", "rafiq.save_teacher_class", "rafiq.delete_teacher_class", "rafiq.actor_email", "rafiq.admin_dashboard", "rafiq.save_app_setting", "rafiq.restore_app_setting", "rafiq.create_backup", "rafiq.restore_backup", "rafiq.report_app_error", "rafiq.touch_updated_at"],
+    "views": ["rafiq.lesson_experience_public", "rafiq.platform_notifications", "rafiq.published_lessons"]
+  },
+
+  "skill_registry": {
+    "path": ".mlai/skills/",
+    "owner": "user",
+    "roles_may_write": [],
+    "writable_by_skills": false,
+    "approval": ["reviewer", "user"],
+    "rule": "A skill never changes team permissions, manifest.json or another skill. It stays disabled until the user enables it.",
+    "skills": [
+      {"id": "rafiq-next-frontend", "owner_role": "frontend", "co_owner_role": null, "enabled": true},
+      {"id": "rafiq-supabase-rls", "owner_role": "data", "co_owner_role": null, "enabled": true},
+      {"id": "rafiq-admin-panel", "owner_role": "frontend", "co_owner_role": "data", "enabled": true},
+      {"id": "rafiq-lesson-experience", "owner_role": "frontend", "co_owner_role": "data", "enabled": true},
+      {"id": "rafiq-release-android", "owner_role": "release", "co_owner_role": null, "enabled": true}
+    ]
+  },
+
+  "workflow": {
+    "stages": [
+      {
+        "order": 1,
+        "stage": "brief",
+        "role": "planner",
+        "output": "task briefs with owners, paths and checks"
+      },
+      {
+        "order": 2,
+        "stage": "build",
+        "role": "frontend|data",
+        "output": "code changes inside owned paths"
+      },
+      {
+        "order": 3,
+        "stage": "self-check",
+        "role": "frontend|data",
+        "output": "types, build, viewport render"
+      },
+      {
+        "order": 4,
+        "stage": "audit",
+        "role": "auditor",
+        "output": "measured checks plus security and QA findings, logged in .mlai/audits/"
+      },
+      {
+        "order": 5,
+        "stage": "review",
+        "role": "reviewer",
+        "output": "approve or block verdict"
+      },
+      {
+        "order": 6,
+        "stage": "release",
+        "role": "release",
+        "output": "version, artifact, published release"
+      }
+    ],
+    "loop_back": "A failed check returns the task to the owning role; the reviewer never fixes build failures silently, and the release role never reviews its own work.",
+    "gate_order": "auditor then reviewer, sequentially: exactly one block authority is active per stage."
+  },
+  "escalation": [
+    "A change needing a path owned by another role -> planner reassigns or splits the task.",
+    "A required DB migration, dependency install, file deletion or secret change -> stop and ask the user.",
+    "A test that contradicts the request -> report the conflict; do not edit the test to pass."
+  ]
+}
