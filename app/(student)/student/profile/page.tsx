@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Icon } from "@/components/icon";
 import { TopBar } from "@/components/top-bar";
+import { SignOutButton } from "@/components/platform/sign-out-button";
 import { Avatar, Progress, Screen, SectionHead } from "@/components/ui";
 import { children, parent, subjects } from "@/lib/data";
 
@@ -100,10 +101,7 @@ export default function StudentProfilePage() {
           </Link>
         </div>
 
-        <Link href="/" className="btn-ghost mt-3 w-full text-danger">
-          <Icon name="logout" size={16} />
-          الخروج
-        </Link>
+        <SignOutButton redirectTo="/student/login" className="btn-ghost mt-3 w-full text-danger" />
         <p className="mt-3 text-center text-[10px] text-outline">رفيق · نسخة التلميذ 1.0</p>
       </main>
     </Screen>

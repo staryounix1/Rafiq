@@ -7,7 +7,7 @@ export default function ParentSignupPage() {
     <AuthShell
       eyebrow="منصة الوالدين"
       title="أنشئ حساب الأسرة"
-      sub="حساب واحد لكل الأبناء. ستتمكّن بعد ذلك من ربط حساب كل طفل برمز من مدرسته."
+      sub="حساب واحد لكل الأبناء. تُنشئ لكل طفل رمز دعوة يختار به اسم الدخول وكلمة المرور."
       back="/parent/login"
       footer={
         <>

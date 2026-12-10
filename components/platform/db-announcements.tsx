@@ -6,15 +6,15 @@ import { supabase, supabaseConfigured } from "@/lib/supabase";
 
 type Announcement = { id: string; title: string; body: string; sent_at: string };
 
-export function DbAnnouncements({ role }: { role: "parents" | "students" | "teachers" }) {
+export function DbAnnouncements() {
   const [items, setItems] = useState<Announcement[]>([]);
 
   useEffect(() => {
     if (!supabaseConfigured) return;
-    supabase.rpc("notifications_for", { p_role: role }).then(({ data }) => {
+    supabase.rpc("my_notifications").then(({ data }) => {
       if (data) setItems(data as Announcement[]);
     });
-  }, [role]);
+  }, []);
 
   if (!items.length) return null;
 

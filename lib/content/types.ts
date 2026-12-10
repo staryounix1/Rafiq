@@ -25,7 +25,8 @@ export type Question = {
   sort: number;
 };
 
-export type LessonStatus = "draft" | "published" | "hidden";
+// Mirrors the `lessons_status_check` constraint in 0014_curriculum.sql.
+export type LessonStatus = "draft" | "ai_draft" | "in_review" | "approved" | "published" | "hidden" | "archived";
 
 export type LessonRecord = {
   id: string;

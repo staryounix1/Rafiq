@@ -3,6 +3,7 @@ import { Icon } from "@/components/icon";
 import { TopBar } from "@/components/top-bar";
 import { Badge, Progress, Screen, toneStyles } from "@/components/ui";
 import { PublishedLessons } from "@/components/published-lessons";
+import { StudentCatalog } from "@/components/platform/student-catalog";
 import { lessons, subjects } from "@/lib/data";
 
 export default function StudentLessonsPage() {
@@ -10,7 +11,9 @@ export default function StudentLessonsPage() {
     <Screen>
       <TopBar title="دروسي" sub="الثالث ابتدائي · 6 مواد" back="/student" action={<span className="chip bg-amber-soft text-amber-deep"><Icon name="flame" size={11} /> 6</span>} />
       <main className="flex-1 px-5 pb-8 pt-4">
-        <div className="flex flex-wrap gap-2">
+        <StudentCatalog />
+
+        <div className="mt-4 flex flex-wrap gap-2">
           <span className="chip shrink-0 bg-brand text-white">كل المواد</span>
           {subjects.slice(0, 4).map((s) => (
             <span key={s.id} className="chip shrink-0 border border-surface-high bg-white text-muted">

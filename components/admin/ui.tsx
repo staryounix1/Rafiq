@@ -52,11 +52,15 @@ export function Panel({
   );
 }
 
-export function StatusPill({ status }: { status: "draft" | "published" | "hidden" | "active" | "off" }) {
+export function StatusPill({ status }: { status: "draft" | "ai_draft" | "in_review" | "approved" | "published" | "hidden" | "archived" | "active" | "off" }) {
   const map = {
     draft: ["مسودة", "bg-amber-soft text-amber-deep"],
+    ai_draft: ["مسودة آلية", "bg-amber-soft text-amber-ink"],
+    in_review: ["قيد المراجعة", "bg-info-soft text-info"],
+    approved: ["معتمد", "bg-brand-soft text-brand"],
     published: ["منشور", "bg-success-soft text-success-ink"],
     hidden: ["مخفي", "bg-surface-high text-muted"],
+    archived: ["مؤرشف", "bg-surface-high text-outline"],
     active: ["مفعّل", "bg-success-soft text-success-ink"],
     off: ["موقوف", "bg-surface-high text-outline"],
   } as const;

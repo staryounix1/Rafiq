@@ -44,6 +44,19 @@ const config: Config = {
           mid: "#ECEEED",
           high: "#E6E9E8",
         },
+        canvas: {
+          DEFAULT: "#E7EBE9",
+          deep: "#DDE3E1",
+        },
+        warning: {
+          DEFAULT: "#B45309",
+          ink: "#5C3305",
+          soft: "#FFEEE2",
+        },
+        info: {
+          DEFAULT: "#0F5C6E",
+          soft: "#E7F1F3",
+        },
       },
       fontFamily: {
         display: ["var(--font-readex)", "Tahoma", "sans-serif"],
@@ -59,9 +72,11 @@ const config: Config = {
       },
       transitionDuration: { state: "120ms", enter: "220ms" },
       boxShadow: {
-        card: "0 1px 0 rgba(25,28,28,0.04)",
+        card: "0 1px 2px rgba(25,28,28,0.04), 0 1px 1px rgba(0,67,82,0.02)",
+        lift: "0 10px 24px -18px rgba(0,67,82,0.45), 0 2px 6px -3px rgba(25,28,28,0.08)",
         float: "0 12px 32px -12px rgba(0,67,82,0.28)",
         nav: "0 -8px 24px -18px rgba(25,28,28,0.45)",
+        shell: "0 0 80px -30px rgba(0,67,82,0.35)",
       },
       keyframes: {
         rise: {

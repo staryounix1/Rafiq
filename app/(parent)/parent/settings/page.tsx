@@ -1,11 +1,14 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Icon } from "@/components/icon";
 import { TopBar } from "@/components/top-bar";
 import { Avatar, Screen, SectionHead } from "@/components/ui";
-import { children, parent } from "@/lib/data";
+import { useAuth } from "@/lib/auth/session";
+import { useParentChildren } from "@/components/platform/parent-data";
+import type { Tone } from "@/lib/data";
 
 function Toggle({ on, onChange, label }: { on: boolean; onChange: (v: boolean) => void; label: string }) {
   return (
@@ -25,7 +28,23 @@ function Toggle({ on, onChange, label }: { on: boolean; onChange: (v: boolean) =
 }
 
 export default function SettingsPage() {
+  const router = useRouter();
+  const { account, signOut } = useAuth();
+  const { rows: kids, state: kidsState, error: kidsError, reload: reloadKids } = useParentChildren();
   const [prefs, setPrefs] = useState({ lessons: true, notes: true, reports: true, badges: false, sound: true });
+  const [signingOut, setSigningOut] = useState(false);
+
+  const displayName = account?.name ?? "ولي الأمر";
+  const initial = displayName.slice(0, 1);
+  const email = account?.email ?? "";
+  const roleLabel = account?.role === "parent" ? "ولي أمر" : account?.role === "teacher" ? "أستاذ" : "تلميذ";
+
+  async function handleSignOut() {
+    setSigningOut(true);
+    await signOut();
+    setSigningOut(false);
+    router.replace("/parent/login");
+  }
 
   const rows = [
     { key: "lessons" as const, title: "إنجاز الدروس", desc: "عند إكمال درس أو اختبار" },
@@ -41,40 +60,55 @@ export default function SettingsPage() {
       <main className="flex-1 px-5 pb-8 pt-4">
         <div className="card">
           <div className="flex items-center gap-3">
-            <Avatar initial="س" tone="brand" size="h-14 w-14 text-[22px]" />
+            <Avatar initial={initial} tone="brand" size="h-14 w-14 text-[22px]" />
             <div className="flex-1">
-              <p className="font-display text-[16px] font-semibold">{parent.name}</p>
-              <p className="meta mt-0.5">{parent.role} · {parent.phone}</p>
+              <p className="font-display text-[16px] font-semibold">{displayName}</p>
+              <p className="meta mt-0.5">{roleLabel} · منصة رفيق</p>
             </div>
             <button type="button" aria-label="تعديل" className="flex h-9 w-9 items-center justify-center rounded-full bg-surface-low text-muted">
               <Icon name="pen" size={16} />
             </button>
           </div>
           <div className="mt-3 flex items-center justify-between rounded-md bg-surface-low px-3 py-2">
-            <span className="text-[11px] text-muted" dir="ltr">{parent.email}</span>
+            <span className="text-[11px] text-muted" dir="ltr">{email}</span>
             <span className="chip bg-success-soft text-success">
               <Icon name="shield" size={11} />
-              موثّق
+              {account ? "جلسة نشطة" : "…"}
             </span>
           </div>
         </div>
 
         <SectionHead title="الأبناء" action="إدارة" href="/parent/children" />
         <div className="card space-y-2.5">
-          {children.map((c) => (
-            <Link key={c.id} href={`/parent/children/${c.id}`} className="flex items-center gap-3 rounded-lg p-1">
-              <Avatar initial={c.initial} tone={c.id === "yassine" ? "coral" : "brand"} size="h-9 w-9 text-[13px]" />
-              <div className="flex-1">
-                <p className="text-[12.5px] font-bold">{c.name}</p>
-                <p className="text-[10px] text-outline">{c.grade} · {c.school}</p>
-              </div>
-              <Icon name="chevron-left" size={16} className="text-outline" />
-            </Link>
-          ))}
-          <button type="button" className="flex w-full items-center gap-2 rounded-lg border border-dashed border-line px-3 py-2.5 text-[12px] font-bold text-brand">
+          {kidsState === "loading" ? (
+            <p className="px-1 py-2 text-[12px] text-muted" aria-busy="true">جارٍ تحميل الأبناء…</p>
+          ) : null}
+          {kidsState === "error" ? (
+            <button type="button" onClick={reloadKids} className="btn-soft btn-sm w-full text-danger">
+              {kidsError}
+            </button>
+          ) : null}
+          {kidsState === "empty" ? (
+            <p className="px-1 py-2 text-[12px] text-muted">لا يوجد أبناء مرتبطون بعد.</p>
+          ) : null}
+          {kidsState === "ready"
+            ? kids.map((c, i) => (
+                <Link key={c.id} href={`/parent/children/detail?id=${c.id}`} className="flex items-center gap-3 rounded-lg p-1">
+                  <Avatar initial={c.full_name.slice(0, 1)} tone={(i % 2 === 0 ? "coral" : "brand") as Tone} size="h-9 w-9 text-[13px]" />
+                  <div className="flex-1">
+                    <p className="text-[12.5px] font-bold">{c.full_name}</p>
+                    <p className="text-[10px] text-outline">
+                      {c.level_name ?? "بدون مستوى"} · {c.lessons_completed} من {c.lessons_total} درساً
+                    </p>
+                  </div>
+                  <Icon name="chevron-left" size={16} className="text-outline" />
+                </Link>
+              ))
+            : null}
+          <Link href="/parent/children" className="flex w-full items-center gap-2 rounded-lg border border-dashed border-line px-3 py-2.5 text-[12px] font-bold text-brand">
             <Icon name="user-plus" size={15} />
-            ربط طفل آخر
-          </button>
+            إضافة طفل أو إدارة حساباته
+          </Link>
         </div>
 
         <SectionHead title="الإشعارات" />
@@ -129,10 +163,15 @@ export default function SettingsPage() {
           </div>
         </div>
 
-        <Link href="/" className="btn-ghost mt-4 w-full text-danger">
+        <button
+          type="button"
+          onClick={() => void handleSignOut()}
+          disabled={signingOut}
+          className="btn-ghost mt-4 w-full text-danger disabled:opacity-60"
+        >
           <Icon name="logout" size={16} />
-          تسجيل الخروج
-        </Link>
+          {signingOut ? "جارٍ تسجيل الخروج…" : "تسجيل الخروج"}
+        </button>
         <p className="mt-3 text-center text-[10px] text-outline">رفيق 1.0 · حساب الأسرة</p>
       </main>
     </Screen>

@@ -2,8 +2,10 @@ import type { Metadata, Viewport } from "next";
 import { Readex_Pro, Tajawal } from "next/font/google";
 import { ContentProvider } from "@/lib/content/provider";
 import { AppConfigProvider } from "@/lib/app-config";
+import { AuthProvider } from "@/lib/auth/session";
 import { MaintenanceBanner } from "@/components/maintenance-banner";
 import { VolumeGate } from "@/components/volume-gate";
+import { AndroidBackButton } from "@/components/android-back-button";
 import "./globals.css";
 
 const readex = Readex_Pro({
@@ -43,13 +45,16 @@ export default function RootLayout({
       className={`${readex.variable} ${tajawal.variable}`}
     >
       <body>
-        <ContentProvider>
-          <AppConfigProvider>
-            <VolumeGate />
-            <MaintenanceBanner />
-            {children}
-          </AppConfigProvider>
-        </ContentProvider>
+        <AuthProvider>
+          <ContentProvider>
+            <AppConfigProvider>
+              <AndroidBackButton />
+              <VolumeGate />
+              <MaintenanceBanner />
+              {children}
+            </AppConfigProvider>
+          </ContentProvider>
+        </AuthProvider>
       </body>
     </html>
   );

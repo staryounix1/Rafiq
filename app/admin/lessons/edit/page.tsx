@@ -67,7 +67,7 @@ function Editor() {
     const [l, u, q, v] = await Promise.all([
       supabase.from("lessons").select("*").eq("id", id).maybeSingle(),
       supabase.from("units").select("*").order("sort"),
-      supabase.from("questions").select("*").eq("lesson_id", id).order("sort"),
+      supabase.rpc("lesson_question_bank", { p_lesson_id: id }),
       supabase.from("lesson_versions").select("id,version,title,note,created_at").eq("lesson_id", id).order("version", { ascending: false }),
     ]);
     if (l.error || !l.data) {
@@ -255,7 +255,7 @@ function Editor() {
     }
     setQuestionModal({ open: false, editing: null });
     setNotice("تم حفظ السؤال.");
-    const { data } = await supabase.from("questions").select("*").eq("lesson_id", lesson.id).order("sort");
+    const { data } = await supabase.rpc("lesson_question_bank", { p_lesson_id: lesson.id });
     setQuestions((data ?? []) as Question[]);
   }
 

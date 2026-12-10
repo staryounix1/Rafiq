@@ -1,12 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Icon } from "@/components/icon";
 import { TopBar } from "@/components/top-bar";
 import { Screen, toneStyles } from "@/components/ui";
-import { notifications as seed } from "@/lib/data";
 import { DbAnnouncements } from "@/components/platform/db-announcements";
+import { relativeTime, useChildInsights, useParentChildren } from "@/components/platform/parent-data";
+import type { Tone } from "@/lib/data";
 
 const filters = [
   { key: "all", label: "الكل" },
@@ -16,9 +17,59 @@ const filters = [
 
 type Filter = (typeof filters)[number]["key"];
 
+type LiveNote = {
+  id: string;
+  title: string;
+  body: string;
+  time: string;
+  tone: Tone;
+  unread: boolean;
+};
+
 export default function NotificationsPage() {
-  const [items, setItems] = useState(seed);
+  const { rows, state: listState, error: listError, reload: reloadList } = useParentChildren();
+  const [picked, setPicked] = useState<string | null>(null);
+  const active = rows.find((r) => r.id === picked) ?? rows[0];
+  const { activity, state, error, reload } = useChildInsights(active?.id);
+  const [readIds, setReadIds] = useState<string[]>([]);
   const [filter, setFilter] = useState<Filter>("all");
+
+  const items = useMemo<LiveNote[]>(() => {
+    const notes: LiveNote[] = [];
+    for (const a of activity) {
+      const name = active?.full_name.split(" ")[0] ?? "";
+      if (a.passed) {
+        notes.push({
+          id: `done-${a.lesson_id}`,
+          title: `${name} أكمل درس «${a.lesson_title}»`,
+          body: `في مادة ${a.subject_name ?? "بدون مادة"} — أحسنت! واصل المتابعة.`,
+          time: relativeTime(a.updated_at),
+          tone: "success",
+          unread: !readIds.includes(`done-${a.lesson_id}`),
+        });
+      } else if (a.attempts > 1) {
+        notes.push({
+          id: `retry-${a.lesson_id}`,
+          title: `${name} يحتاج دعماً في «${a.lesson_title}»`,
+          body: `حاول ${a.attempts} مرات دون إتمام الدرس. جرّب مراجعته معه.`,
+          time: relativeTime(a.updated_at),
+          tone: "amber",
+          unread: !readIds.includes(`retry-${a.lesson_id}`),
+        });
+      } else if (a.attempts === 1) {
+        notes.push({
+          id: `start-${a.lesson_id}`,
+          title: `${name} بدأ درس «${a.lesson_title}»`,
+          body: `في مادة ${a.subject_name ?? "بدون مادة"} — لم يُكمله بعد.`,
+          time: relativeTime(a.updated_at),
+          tone: "brand",
+          unread: !readIds.includes(`start-${a.lesson_id}`),
+        });
+      }
+    }
+    return notes.sort((x, y) => (x.time < y.time ? 1 : -1));
+  }, [activity, active, readIds]);
+
   const visible = items.filter((n) =>
     filter === "notes" ? n.tone === "amber" : filter === "badges" ? n.tone === "success" : true,
   );
@@ -32,7 +83,7 @@ export default function NotificationsPage() {
         action={
           <button
             type="button"
-            onClick={() => setItems((xs) => xs.map((x) => ({ ...x, unread: false })))}
+            onClick={() => setReadIds(items.map((x) => x.id))}
             className="link-more"
           >
             <Icon name="check-circle" size={14} />
@@ -41,7 +92,7 @@ export default function NotificationsPage() {
         }
       />
       <main className="flex-1 px-5 pb-8 pt-4">
-        <DbAnnouncements role="parents" />
+        <DbAnnouncements />
         <div className="segmented mb-4" role="group" aria-label="تصفية الإشعارات">
           {filters.map((f) => (
             <button
@@ -56,11 +107,30 @@ export default function NotificationsPage() {
           ))}
         </div>
 
-        {visible.length === 0 ? (
+        {listState === "loading" || state === "loading" ? (
+          <div className="card text-center text-[12px] text-muted" aria-busy="true">
+            جارٍ تحميل الإشعارات…
+          </div>
+        ) : null}
+        {listState === "error" ? (
+          <div className="mb-3">
+            <button type="button" onClick={reloadList} className="btn-secondary btn-sm w-full">
+              أعد المحاولة — {listError ?? ""}
+            </button>
+          </div>
+        ) : null}
+        {state === "error" ? (
+          <div className="mb-3">
+            <button type="button" onClick={reload} className="btn-secondary btn-sm w-full">
+              أعد المحاولة — {error ?? ""}
+            </button>
+          </div>
+        ) : null}
+        {listState === "empty" || state === "empty" ? (
           <div className="card text-center">
             <Icon name="bell" size={22} className="mx-auto text-outline" />
-            <p className="mt-2 text-[12px] font-bold">لا توجد إشعارات في هذا القسم</p>
-            <p className="mt-1 text-[11px] text-muted">ستظهر هنا الملاحظات والشارات الجديدة.</p>
+            <p className="mt-2 text-[12px] font-bold">لا توجد إشعارات بعد</p>
+            <p className="mt-1 text-[11px] text-muted">ستظهر هنا أنشطة أبنائك وملاحظاتهم فور أول نشاط.</p>
           </div>
         ) : null}
 
@@ -69,7 +139,7 @@ export default function NotificationsPage() {
             <button
               key={n.id}
               type="button"
-              onClick={() => setItems((xs) => xs.map((x) => (x.id === n.id ? { ...x, unread: false } : x)))}
+              onClick={() => setReadIds((ids) => (ids.includes(n.id) ? ids : [...ids, n.id]))}
               className={`w-full rounded-xl border bg-white p-3.5 text-right transition ${
                 n.unread ? "border-brand-tint shadow-card" : "border-surface-high"
               }`}

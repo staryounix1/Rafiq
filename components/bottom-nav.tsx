@@ -12,7 +12,7 @@ export function BottomNav({ role }: { role: "parent" | "teacher" | "student" }) 
 
   return (
     <nav className="tabbar" aria-label="التنقل الرئيسي">
-      <ul className="mx-auto flex max-w-[440px] items-stretch justify-between px-2">
+      <ul className="flex items-stretch justify-between px-2 sm:px-4">
         {items.map((item) => {
           const active =
             item.href === `/${role}`
@@ -24,19 +24,26 @@ export function BottomNav({ role }: { role: "parent" | "teacher" | "student" }) 
                 href={item.href}
                 aria-current={active ? "page" : undefined}
                 className={cn(
-                  "group flex flex-col items-center gap-1 py-2.5 text-[10.5px] font-bold transition",
+                  "relative flex min-h-[58px] flex-col items-center justify-center gap-1 rounded-lg px-1 pb-1.5 pt-2 text-[11px] font-bold transition",
                   active ? "text-brand" : "text-outline hover:text-muted",
                 )}
               >
                 <span
+                  aria-hidden
                   className={cn(
-                    "flex h-7 w-12 items-center justify-center rounded-full transition",
-                    active ? "bg-brand-soft" : "group-hover:bg-surface-mid",
+                    "absolute inset-x-3 top-0 h-[3px] rounded-full bg-brand transition-opacity",
+                    active ? "opacity-100" : "opacity-0",
+                  )}
+                />
+                <span
+                  className={cn(
+                    "flex h-8 w-[52px] items-center justify-center rounded-full transition",
+                    active ? "bg-brand-soft" : "",
                   )}
                 >
                   <Icon name={item.icon} size={19} strokeWidth={active ? 2.2 : 1.8} />
                 </span>
-                {item.label}
+                <span className="max-w-full truncate leading-none">{item.label}</span>
               </Link>
             </li>
           );

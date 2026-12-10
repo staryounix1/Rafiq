@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Icon } from "@/components/icon";
 import { Wordmark } from "@/components/logo";
+import { AccountFirstName } from "@/components/platform/account-name";
 import { Avatar, Badge, Progress, Screen, SectionHead, Stat, toneStyles } from "@/components/ui";
 import { classes, schedule, students, teacher } from "@/lib/data";
 
@@ -10,28 +11,32 @@ export default function TeacherHome() {
 
   return (
     <Screen>
-      <section className="relative overflow-hidden rounded-b-[30px] bg-brand px-5 pb-20 pt-5 text-white">
+      <section className="relative overflow-hidden rounded-b-[30px] bg-brand px-5 pb-20 pt-5 text-white sm:px-7 sm:pt-6 lg:pb-24">
         <div className="pointer-events-none absolute -left-12 -top-16 h-48 w-48 rounded-full bg-white/[0.06]" />
         <div className="relative flex items-center justify-between">
           <Wordmark tone="light" />
           <div className="flex items-center gap-2">
-            <Link href="/teacher/reports" aria-label="الإشعارات" className="relative flex h-10 w-10 items-center justify-center rounded-full border border-white/20">
+            <Link
+              href="/teacher/reports"
+              aria-label="التقارير"
+              className="relative flex h-11 w-11 items-center justify-center rounded-full border border-white/20 transition hover:bg-white/10"
+            >
               <Icon name="bell" size={18} />
               <span className="absolute right-2.5 top-2.5 h-2 w-2 rounded-full border border-brand bg-amber" />
             </Link>
-            <Avatar initial={teacher.initial} tone="amber" size="h-10 w-10 text-[15px]" />
+            <Avatar initial={teacher.initial} tone="amber" size="h-11 w-11 text-[15px]" />
           </div>
         </div>
         <p className="relative mt-7 text-[12px] font-medium text-white/80">الأحد، ٦ دجنبر · الأسبوع 14</p>
-        <h1 className="relative mt-1 font-display text-[24px] font-semibold leading-snug">
-          صباح الخير، الأستاذ {teacher.name.split(" ")[0]}
+        <h1 className="relative mt-1 font-display text-[24px] font-semibold leading-snug sm:text-[27px]">
+          صباح الخير، الأستاذ <AccountFirstName fallback={teacher.name.split(" ")[0]} />
         </h1>
-        <p className="relative mt-2 text-[12.5px] leading-6 text-white/82">
+        <p className="relative mt-2 text-[12.5px] leading-6 text-white/82 sm:max-w-[420px] sm:text-[13.5px]">
           لديك 3 حصص اليوم، و12 تقييماً في انتظار الإتمام.
         </p>
       </section>
 
-      <main className="relative z-10 -mt-14 flex-1 px-5 pb-8">
+      <main className="relative z-10 -mt-14 flex-1 px-5 pb-8 sm:px-6 lg:px-7">
         <div className="card animate-rise">
           <div className="flex items-center justify-between">
             <Badge tone="coral">

@@ -18,6 +18,7 @@ import {
   type StageKey,
 } from "@/lib/experience/settings";
 import { fetchProgress, isUuid, saveProgress, studentKey, type SavedProgress } from "@/lib/experience/progress";
+import { fetchLessonQuestions, submitAnswer } from "@/lib/experience/attempts";
 
 const typeLabels: Record<QuestionType, string> = {
   mcq: "اختيار من متعدد",
@@ -98,6 +99,8 @@ export function LessonExperience({
   const [score, setScore] = useState(0);
   const [stageSummary, setStageSummary] = useState(false);
   const [savedError, setSavedError] = useState<string | null>(null);
+  const [answerError, setAnswerError] = useState<string | null>(null);
+  const [checking, setChecking] = useState(false);
   const [savedOk, setSavedOk] = useState(false);
   const saveOnce = useRef(false);
   const interactiveLessons = useFeatureFlag("interactive_lessons");
@@ -108,8 +111,7 @@ export function LessonExperience({
       const config = await loadExperience(lessonId);
       let rows: Question[] = [];
       if (supabaseConfigured) {
-        const { data } = await supabase.from("questions").select("*").eq("lesson_id", lessonId).order("sort");
-        rows = (data ?? []) as Question[];
+        rows = (await fetchLessonQuestions(lessonId)) ?? [];
       }
       if (!rows.length) {
         const quiz = quizzes[lessonId];
@@ -191,9 +193,19 @@ export function LessonExperience({
     goStage(stageIndex + 1);
   }
 
-  function check() {
-    if (!current || !input.trim()) return;
-    const ok = grade(current, input);
+  async function check() {
+    if (!current || !input.trim() || checking) return;
+    setAnswerError(null);
+    setChecking(true);
+    // The database grades the answer for a platform question; only a seeded
+    // demo question (no server copy) is graded here.
+    const graded = await submitAnswer({ lessonId, questionId: current.id, value: input });
+    setChecking(false);
+    if (!graded && isUuid(current.id)) {
+      setAnswerError("تعذّر التحقق من الإجابة الآن. تحقّق من الاتصال ثم أعد المحاولة.");
+      return;
+    }
+    const ok = graded ? graded.correct : grade(current, input);
     const tries = (attempts[current.id] ?? 0) + 1;
     setAttempts((prev) => ({ ...prev, [current.id]: tries }));
     setChecked(true);
@@ -212,6 +224,7 @@ export function LessonExperience({
     setCorrect(false);
     setInput("");
     setShowHint(false);
+    setAnswerError(null);
   }
 
   function nextQuestion() {
@@ -386,7 +399,7 @@ export function LessonExperience({
           {current.type === "mcq" ? (
             current.options.map((option, i) => {
               const selected = input === String(i);
-              const isRight = checked && grade(current, String(i));
+              const isRight = checked && selected && correct;
               const isWrongPick = checked && selected && !correct;
               return (
                 <button
@@ -443,7 +456,7 @@ export function LessonExperience({
             </p>
             {!correct && current.explanation ? <p className="mt-1">{current.explanation}</p> : null}
             {correct ? <p className="mt-1">+{previous?.earned ?? 0} نقطة</p> : null}
-            {!correct && !canRetry ? (
+            {!correct && !canRetry && !isUuid(current.id) ? (
               <p className="mt-1">
                 الإجابة الصحيحة: <span className="font-bold">{answerText(current)}</span>
               </p>
@@ -457,8 +470,8 @@ export function LessonExperience({
 
         <div className="mt-5 flex flex-wrap items-center gap-2">
           {!checked ? (
-            <Btn onClick={check} icon="check" disabled={!input.trim()}>
-              تحقّق من الإجابة
+            <Btn onClick={check} icon="check" disabled={!input.trim() || checking}>
+              {checking ? "جارٍ التحقق…" : "تحقّق من الإجابة"}
             </Btn>
           ) : correct ? (
             <Btn onClick={nextQuestion} icon="arrow-left">
@@ -498,6 +511,9 @@ export function LessonExperience({
           )}
           <span className="text-[12px] text-outline">النقاط المحصّلة: {score}</span>
         </div>
+        {answerError ? (
+          <p className="mt-3 rounded-md bg-surface-high px-3 py-2 text-[12px] font-bold text-danger-ink">{answerError}</p>
+        ) : null}
       </Panel>
     );
   }
@@ -671,11 +687,14 @@ export function LessonExperience({
                       <p className={`mt-1 text-[12px] font-bold ${r?.correct ? "text-success-ink" : "text-danger-ink"}`}>
                         {r?.correct ? `صحيح · ${r.earned} نقطة` : "لم تُجب إجابة صحيحة"}
                       </p>
-                      {!r?.correct ? (
+                      {!r?.correct && !isUuid(q.id) ? (
                         <p className="mt-1 text-[12px] leading-6 text-outline">
                           الإجابة الصحيحة: {answerText(q)}
                           {q.explanation ? ` — ${q.explanation}` : ""}
                         </p>
+                      ) : null}
+                      {!r?.correct && isUuid(q.id) && q.explanation ? (
+                        <p className="mt-1 text-[12px] leading-6 text-outline">{q.explanation}</p>
                       ) : null}
                     </li>
                   );

@@ -4,204 +4,385 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { Icon } from "./icon";
-import { rememberPlatformLogin } from "./platform/account-gate";
+import { supabase } from "@/lib/supabase";
+import { useAuth } from "@/lib/auth/session";
+import { aliasError, codeError, passwordError } from "@/lib/auth/student-email";
 
-type Variant = "parent-login" | "parent-signup" | "teacher-login" | "teacher-signup" | "student-invite";
+type Variant =
+  | "parent-login"
+  | "parent-signup"
+  | "teacher-login"
+  | "teacher-signup"
+  | "student-login"
+  | "student-invite";
 
 const targets: Record<Variant, string> = {
   "parent-login": "/parent",
   "parent-signup": "/parent",
   "teacher-login": "/teacher",
   "teacher-signup": "/teacher",
+  "student-login": "/student",
   "student-invite": "/student",
 };
 
+const roleOf = (variant: Variant) =>
+  variant.startsWith("parent") ? "parent" : variant.startsWith("teacher") ? "teacher" : "student";
+
 export function AuthForm({ variant }: { variant: Variant }) {
   const router = useRouter();
-  const [loading, setLoading] = useState(false);
-  const [show, setShow] = useState(false);
-  const [error, setError] = useState("");
-  const [code, setCode] = useState("");
-  const [remember, setRemember] = useState(true);
+  const auth = useAuth();
 
   const isSignup = variant.endsWith("signup");
-  const isStudent = variant === "student-invite";
+  const isStudent = variant.startsWith("student");
+  const isInvite = variant === "student-invite";
 
-  function submit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [alias, setAlias] = useState("");
+  const [code, setCode] = useState("");
+  const [show, setShow] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [sentTo, setSentTo] = useState("");
+  const [resetOpen, setResetOpen] = useState(false);
+  const [resetCode, setResetCode] = useState("");
+  const [done, setDone] = useState("");
+
+  function validate(): boolean {
+    const next: Record<string, string> = {};
+    if (isSignup && name.trim().length < 2) next.name = "اكتب اسمك الكامل.";
+    if (!isStudent || (isStudent && !isInvite)) {
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email.trim()) && !(isStudent && !isInvite)) {
+        next.email = "اكتب بريداً صحيحاً.";
+      }
+    }
+    if (isInvite) {
+      const aliasIssue = aliasError(alias);
+      if (aliasIssue) next.alias = aliasIssue;
+      const codeIssue = codeError(code);
+      if (codeIssue) next.code = codeIssue;
+    } else if (isStudent) {
+      const aliasIssue = aliasError(alias);
+      if (aliasIssue) next.alias = aliasIssue;
+    }
+    if (resetOpen) {
+      const resetIssue = passwordError(password);
+      if (resetIssue) next.password = resetIssue;
+      if (resetCode.length !== 10) next.resetCode = "رمز الاستعادة ١٠ أحرف.";
+    } else {
+      const passwordIssue = isSignup || isInvite ? passwordError(password) : password ? null : "اكتب كلمة المرور.";
+      if (passwordIssue) next.password = passwordIssue;
+    }
+    setFieldErrors(next);
+    return Object.keys(next).length === 0;
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
     setError("");
-    if (isStudent && code.replace(/\D/g, "").length !== 6) {
-      setError("أدخل رمزاً من 6 أرقام يظهر في بطاقة الدعوة.");
+    setDone("");
+    if (!validate()) return;
+
+    setBusy(true);
+    try {
+      if (resetOpen) {
+        const result = await auth.resetStudentPassword(resetCode, password);
+        if (!result.ok) {
+          setError(result.message);
+          return;
+        }
+        setDone("تم تحديث كلمة المرور. سجّل الدخول باسم الدخول الجديد.");
+        setResetOpen(false);
+        setPassword("");
+        setResetCode("");
+        return;
+      }
+
+      if (isInvite) {
+        const result = await auth.redeemInvite(code, alias, password);
+        if (!result.ok) {
+          setError(result.message);
+          return;
+        }
+        router.push(targets[variant]);
+        return;
+      }
+
+      if (isStudent) {
+        const result = await auth.signIn("student", alias, password);
+        if (!result.ok) {
+          setError(result.message);
+          return;
+        }
+        router.push(targets[variant]);
+        return;
+      }
+
+      if (isSignup) {
+        const result = await auth.signUp(roleOf(variant) as "parent" | "teacher", name, email, password);
+        if (!result.ok) {
+          setError(result.message);
+          return;
+        }
+        if (result.needsConfirmation) {
+          setSentTo(email.trim().toLowerCase());
+          return;
+        }
+        router.push(targets[variant]);
+        return;
+      }
+
+      const result = await auth.signIn(roleOf(variant), email, password);
+      if (!result.ok) {
+        setError(result.message);
+        return;
+      }
+      router.push(targets[variant]);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function resend() {
+    setBusy(true);
+    setError("");
+    const result = await auth.resendConfirmation(sentTo);
+    setBusy(false);
+    if (!result.ok) {
+      setError(result.message);
       return;
     }
-    const data = new FormData(e.currentTarget);
-    if (isStudent) {
-      rememberPlatformLogin("student", code.replace(/\D/g, ""));
-    } else if (variant.startsWith("parent")) {
-      rememberPlatformLogin("parent", String(data.get("email") ?? ""));
-    } else {
-      rememberPlatformLogin("teacher", String(data.get("email") ?? ""));
+    setDone("أرسلنا رابط التأكيد مرة أخرى.");
+  }
+
+  async function sendResetLink() {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email.trim())) {
+      setFieldErrors({ email: "اكتب بريداً صحيحاً." });
+      return;
     }
-    setLoading(true);
-    window.setTimeout(() => router.push(targets[variant]), 650);
+    setBusy(true);
+    setError("");
+    const { error: resetError } = await supabase.auth.resetPasswordForEmail(email.trim().toLowerCase());
+    setBusy(false);
+    if (resetError) {
+      setError("تعذّر إرسال رابط الاستعادة الآن. أعد المحاولة.");
+      return;
+    }
+    setDone("أرسلنا رابط استعادة كلمة المرور إلى بريدك.");
+  }
+
+  if (sentTo) {
+    return (
+      <div className="space-y-4">
+        <div className="card text-center sm:p-6">
+          <span className="icon-bubble mx-auto h-12 w-12 bg-brand-soft text-brand">
+            <Icon name="mail" size={22} />
+          </span>
+          <h2 className="mt-3 font-display text-[17px] font-bold">تحقّق من بريدك</h2>
+          <p className="mx-auto mt-2 max-w-[40ch] text-[12.5px] leading-6 text-muted">
+            أرسلنا رابط تأكيد إلى <span dir="ltr" className="font-bold text-ink">{sentTo}</span>. افتح الرابط
+            في نفس المتصفح، ثم ستنتقل إلى حسابك. إن لم تجده، تحقّق من مجلد الرسائل غير المرغوبة.
+          </p>
+        </div>
+        {error ? (
+          <p role="alert" className="rounded-md bg-danger-soft px-3 py-2 text-[12px] font-bold text-danger-ink">
+            {error}
+          </p>
+        ) : null}
+        {done ? <p className="text-center text-[12px] font-bold text-success-ink">{done}</p> : null}
+        <button type="button" onClick={() => void resend()} disabled={busy} className="btn-soft w-full">
+          <Icon name="send" size={16} />
+          {busy ? "جارٍ الإرسال…" : "أعد إرسال رابط التأكيد"}
+        </button>
+        <Link
+          href={variant.startsWith("teacher") ? "/teacher/login" : "/parent/login"}
+          className="btn-primary w-full"
+        >
+          ذهبت إلى بريدي، سجّل الدخول
+          <Icon name="arrow-left" size={17} />
+        </Link>
+      </div>
+    );
   }
 
   return (
     <form onSubmit={submit} className="space-y-4" noValidate>
-      {variant === "parent-signup" || variant === "teacher-signup" ? (
+      {isSignup ? (
         <div>
           <label htmlFor="name" className="label">
             الاسم الكامل
           </label>
           <div className="relative">
-            <Icon name="user" size={17} className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-outline" />
-            <input id="name" name="name" required autoComplete="name" placeholder="مثال: سلمى بنعلي" className="field pr-10" />
+            <Icon
+              name="user"
+              size={17}
+              className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-outline"
+            />
+            <input
+              id="name"
+              name="name"
+              autoComplete="name"
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              placeholder="مثال: سلمى بنعلي"
+              aria-invalid={Boolean(fieldErrors.name)}
+              className="field pr-10"
+            />
           </div>
+          {fieldErrors.name ? <p className="meta mt-1.5 text-danger-ink">{fieldErrors.name}</p> : null}
         </div>
       ) : null}
 
-      {isStudent ? (
-        <>
-          <div className="rounded-xl border border-line bg-white p-4">
-            <div className="flex items-start gap-3">
-              <span className="icon-bubble h-10 w-10 bg-brand-soft text-brand">
-                <Icon name="qr" size={20} />
-              </span>
-              <div className="flex-1">
-                <p className="font-display text-[14px] font-semibold">مسح رمز الدعوة</p>
-                <p className="mt-0.5 text-[12px] leading-5 text-muted">
-                  يظهر الرمز في حساب والدك أو في بطاقة الأستاذ.
-                </p>
-              </div>
-              <button
-                type="button"
-                className="btn-soft btn-sm"
-                onClick={() => {
-                  setCode("482913");
-                  setError("");
-                }}
-              >
-                <Icon name="scan" size={15} />
-                مسح
-              </button>
-            </div>
-          </div>
-
-          <div>
-            <label htmlFor="code" className="label">
-              رمز الدعوة
-            </label>
-            <input
-              id="code"
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              maxLength={7}
-              value={code}
-              onChange={(e) => {
-                const digits = e.target.value.replace(/\D/g, "").slice(0, 6);
-                setCode(digits.replace(/(\d{3})(\d+)/, "$1 $2"));
-              }}
-              placeholder="000 000"
-              className="field text-center font-display text-[22px] tracking-[0.35em] placeholder:tracking-[0.3em] placeholder:text-surface-high"
-            />
-            <p className="meta mt-1.5">للتجربة: اضغط «مسح» أو أدخل الرمز 482913</p>
-          </div>
-        </>
-      ) : (
+      {!isStudent ? (
         <div>
           <label htmlFor="email" className="label">
-            البريد الإلكتروني أو الهاتف
+            البريد الإلكتروني
           </label>
           <div className="relative">
-            <Icon name="mail" size={17} className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-outline" />
+            <Icon
+              name="mail"
+              size={17}
+              className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-outline"
+            />
             <input
               id="email"
               name="email"
-              type={variant.startsWith("parent") ? "text" : "email"}
-              required
+              type="email"
+              inputMode="email"
               autoComplete="username"
-              defaultValue={variant.startsWith("parent") ? "salma@rafiq.ma" : "karim@rafiq.ma"}
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
               placeholder="name@example.com"
+              aria-invalid={Boolean(fieldErrors.email)}
               className="field pr-10"
               dir="ltr"
             />
           </div>
+          {fieldErrors.email ? <p className="meta mt-1.5 text-danger-ink">{fieldErrors.email}</p> : null}
         </div>
-      )}
+      ) : null}
 
-      {!isStudent ? (
+      {isStudent ? (
         <div>
-          <div className="mb-1.5 flex items-center justify-between">
-            <label htmlFor="password" className="text-[13px] font-bold text-muted">
-              كلمة المرور
-            </label>
-            {!isSignup ? (
-              <Link href="/parent/login" className="text-[11.5px] font-bold text-brand">
-                نسيت كلمة المرور؟
-              </Link>
-            ) : (
-              <span className="text-[11px] text-outline">8 أحرف على الأقل</span>
-            )}
-          </div>
+          <label htmlFor="alias" className="label">
+            اسم الدخول
+          </label>
           <div className="relative">
-            <Icon name="lock" size={17} className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-outline" />
+            <Icon
+              name="user"
+              size={17}
+              className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-outline"
+            />
             <input
-              id="password"
-              name="password"
-              type={show ? "text" : "password"}
-              required
-              minLength={4}
-              autoComplete={isSignup ? "new-password" : "current-password"}
-              defaultValue={isSignup ? "" : "rafiq2026"}
-              placeholder="••••••••"
-              className="field pl-11 pr-10"
+              id="alias"
+              name="alias"
+              autoComplete="username"
+              value={alias}
+              onChange={(event) => setAlias(event.target.value)}
+              placeholder="yassine2014"
+              aria-invalid={Boolean(fieldErrors.alias)}
+              className="field pr-10"
               dir="ltr"
             />
+          </div>
+          <p className="meta mt-1.5">حروف إنجليزية صغيرة وأرقام ونقطة، من ٣ إلى ٢٠ حرفاً.</p>
+          {fieldErrors.alias ? <p className="meta mt-1.5 text-danger-ink">{fieldErrors.alias}</p> : null}
+        </div>
+      ) : null}
+
+      {isInvite || resetOpen ? (
+        <div>
+          <label htmlFor="code" className="label">
+            {resetOpen ? "رمز الاستعادة" : "رمز الدعوة"}
+          </label>
+          <input
+            id="code"
+            name="code"
+            autoComplete="one-time-code"
+            maxLength={12}
+            value={resetOpen ? resetCode : code}
+            onChange={(event) => {
+              const clean = event.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 10);
+              if (resetOpen) setResetCode(clean);
+              else setCode(clean);
+            }}
+            placeholder={resetOpen ? "١٠ أحرف" : "٨ أحرف"}
+            aria-invalid={Boolean(fieldErrors.code || fieldErrors.resetCode)}
+            className="field text-center font-display text-[20px] tracking-[0.3em] placeholder:text-[13px] placeholder:tracking-normal"
+            dir="ltr"
+          />
+          {fieldErrors.code || fieldErrors.resetCode ? (
+            <p className="meta mt-1.5 text-danger-ink">{fieldErrors.code ?? fieldErrors.resetCode}</p>
+          ) : null}
+          {isInvite ? (
+            <p className="meta mt-1.5">الرمز يسلّمه ولي الأمر من صفحة «أبنائي»، وصالح ٢٤ ساعة ولمرة واحدة.</p>
+          ) : null}
+        </div>
+      ) : null}
+
+      <div>
+        <div className="mb-1.5 flex items-center justify-between">
+          <label htmlFor="password" className="text-[13px] font-bold text-muted">
+            {resetOpen ? "كلمة المرور الجديدة" : "كلمة المرور"}
+          </label>
+          {!isSignup && !isInvite && !isStudent ? (
             <button
               type="button"
-              onClick={() => setShow((s) => !s)}
-              aria-label={show ? "إخفاء كلمة المرور" : "إظهار كلمة المرور"}
-              className="absolute left-1 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full text-outline hover:bg-surface-mid"
+              onClick={() => void sendResetLink()}
+              className="text-[11.5px] font-bold text-brand"
             >
-              <Icon name={show ? "eye-off" : "eye"} size={17} />
+              نسيت كلمة المرور؟
             </button>
-          </div>
+          ) : isStudent ? (
+            <button
+              type="button"
+              onClick={() => {
+                setResetOpen((open) => !open);
+                setError("");
+                setDone("");
+              }}
+              className="text-[11.5px] font-bold text-brand"
+            >
+              {resetOpen ? "رجوع إلى الدخول" : "لديّ رمز استعادة"}
+            </button>
+          ) : (
+            <span className="text-[11px] text-outline">8 أحرف على الأقل</span>
+          )}
         </div>
-      ) : null}
-
-      {variant === "teacher-signup" ? (
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <label htmlFor="school" className="label">
-              المؤسسة
-            </label>
-            <input id="school" required placeholder="مدرسة الأمل" className="field" />
-          </div>
-          <div>
-            <label htmlFor="subject" className="label">
-              المادة
-            </label>
-            <select id="subject" className="field appearance-none">
-              <option>الرياضيات</option>
-              <option>اللغة العربية</option>
-              <option>العلوم</option>
-              <option>الفرنسية</option>
-            </select>
-          </div>
-        </div>
-      ) : null}
-
-      {variant === "parent-login" ? (
-        <label className="flex items-center gap-2 text-[12.5px] font-medium text-muted">
-          <input
-            type="checkbox"
-            checked={remember}
-            onChange={(e) => setRemember(e.target.checked)}
-            className="h-4 w-4 rounded border-line text-brand accent-[#004352]"
+        <div className="relative">
+          <Icon
+            name="lock"
+            size={17}
+            className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-outline"
           />
-          تذكّرني على هذا الجهاز
-        </label>
-      ) : null}
+          <input
+            id="password"
+            name="password"
+            type={show ? "text" : "password"}
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+            autoComplete={isSignup || isInvite || resetOpen ? "new-password" : "current-password"}
+            placeholder="••••••••"
+            aria-invalid={Boolean(fieldErrors.password)}
+            className="field pl-12 pr-10"
+            dir="ltr"
+          />
+          <button
+            type="button"
+            onClick={() => setShow((value) => !value)}
+            aria-label={show ? "إخفاء كلمة المرور" : "إظهار كلمة المرور"}
+            aria-pressed={show}
+            className="absolute left-0.5 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full text-outline transition hover:bg-surface-mid"
+          >
+            <Icon name={show ? "eye-off" : "eye"} size={18} />
+          </button>
+        </div>
+        {fieldErrors.password ? (
+          <p className="meta mt-1.5 text-danger-ink">{fieldErrors.password}</p>
+        ) : null}
+      </div>
 
       {isSignup ? (
         <label className="flex items-start gap-2 text-[11.5px] leading-5 text-muted">
@@ -214,37 +395,39 @@ export function AuthForm({ variant }: { variant: Variant }) {
       ) : null}
 
       {error ? (
-        <p role="alert" className="flex items-center gap-2 rounded-md bg-danger-soft px-3 py-2 text-[12px] font-bold text-danger-ink">
+        <p
+          role="alert"
+          className="flex items-center gap-2 rounded-md bg-danger-soft px-3 py-2 text-[12px] font-bold text-danger-ink"
+        >
           <Icon name="warning" size={15} />
           {error}
         </p>
       ) : null}
+      {done ? <p className="text-[12px] font-bold text-success-ink">{done}</p> : null}
 
-      <button type="submit" disabled={loading} className="btn-primary w-full">
-        {loading ? (
+      <button type="submit" disabled={busy} className="btn-primary w-full">
+        {busy ? (
           <span className="flex items-center gap-2">
             <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/35 border-t-white" />
-            جارٍ الدخول…
+            لحظة…
           </span>
         ) : (
           <>
-            {isStudent ? "الانضمام إلى القسم" : isSignup ? "إنشاء الحساب" : "تسجيل الدخول"}
+            {resetOpen
+              ? "تحديث كلمة المرور"
+              : isInvite
+                ? "الانضمام بحساب جديد"
+                : isSignup
+                  ? "إنشاء الحساب"
+                  : "تسجيل الدخول"}
             <Icon name="arrow-left" size={17} />
           </>
         )}
       </button>
 
-      {!isSignup && !isStudent ? (
-        <div className="flex items-center gap-3 py-1">
-          <span className="h-px flex-1 bg-surface-high" />
-          <span className="text-[11px] font-bold text-outline">أو</span>
-          <span className="h-px flex-1 bg-surface-high" />
-        </div>
-      ) : null}
-
-      {variant === "parent-login" ? (
+      {isSignup ? (
         <p className="rounded-lg bg-amber-soft/70 px-3 py-2.5 text-center text-[11.5px] leading-5 text-amber-ink">
-          هذا عرض تجريبي: البيانات مُعبّأة مسبقاً، اضغط «تسجيل الدخول» للمتابعة.
+          نرسل رابط تأكيد إلى بريدك قبل أول دخول. التلميذ لا يحتاج بريداً: يدخل برمز الدعوة.
         </p>
       ) : null}
     </form>

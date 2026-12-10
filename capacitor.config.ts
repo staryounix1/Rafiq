@@ -7,6 +7,7 @@ const config: CapacitorConfig = {
   android: {
     allowMixedContent: false,
     backgroundColor: "#F7F5EF",
+    adjustMarginsForEdgeToEdge: "auto",
   },
   server: {
     androidScheme: "https",

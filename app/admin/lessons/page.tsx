@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { Icon } from "@/components/icon";
 import { supabase } from "@/lib/supabase";
 import { Btn, Confirm, EmptyState, Field, Modal, Notice, PageHead, Panel, Spinner, StatusPill, inputClass } from "@/components/admin/ui";
-import type { LessonRecord, UnitRecord, SubjectRecord } from "@/lib/content/types";
+import type { LessonRecord, UnitRecord, SubjectRecord, Question } from "@/lib/content/types";
 
 export default function LessonsPage() {
   const router = useRouter();
@@ -110,10 +110,11 @@ export default function LessonsPage() {
       .select("id")
       .single();
     if (!insertError && data) {
-      const { data: questions } = await supabase.from("questions").select("*").eq("lesson_id", lesson.id);
-      if (questions?.length) {
+      const { data: questions } = await supabase.rpc("lesson_question_bank", { p_lesson_id: lesson.id });
+      const bank = (questions ?? []) as Question[];
+      if (bank.length) {
         await supabase.from("questions").insert(
-          questions.map((q) => ({
+          bank.map((q) => ({
             lesson_id: data.id,
             type: q.type,
             prompt: q.prompt,
@@ -149,23 +150,27 @@ export default function LessonsPage() {
     await load();
   }
 
-  async function toggleStatus(lesson: LessonRecord) {
-    const next = lesson.status === "published" ? "hidden" : "published";
-    if (next === "published") {
-      const { error: rpcError } = await supabase.rpc("publish_lesson", { p_lesson_id: lesson.id, p_note: "نشر سريع من القائمة" });
-      if (rpcError) {
-        setError(rpcError.message);
-        return;
-      }
-      setFlash("تم النشر وإصدار نسخة جديدة.");
-    } else {
-      const { error: updateError } = await supabase.from("lessons").update({ status: "hidden" }).eq("id", lesson.id);
-      if (updateError) {
-        setError(updateError.message);
-        return;
-      }
-      setFlash("تم إخفاء الدرس عن المتعلمين.");
+  // A lesson reaches `published` only from `approved`: rafiq.publish_lesson()
+  // refuses anything else, so the quick action is offered for that state alone.
+  async function publish(lesson: LessonRecord) {
+    if (lesson.status !== "approved") return;
+    const { error: rpcError } = await supabase.rpc("publish_lesson", { p_lesson_id: lesson.id, p_note: "نشر سريع من القائمة" });
+    if (rpcError) {
+      setError(rpcError.message);
+      return;
     }
+    setFlash("تم النشر وإصدار نسخة جديدة.");
+    await load();
+  }
+
+  async function unpublish(lesson: LessonRecord) {
+    if (lesson.status !== "published") return;
+    const { error: updateError } = await supabase.from("lessons").update({ status: "hidden" }).eq("id", lesson.id);
+    if (updateError) {
+      setError(updateError.message);
+      return;
+    }
+    setFlash("تم إخفاء الدرس عن المتعلمين.");
     await load();
   }
 
@@ -290,14 +295,16 @@ export default function LessonsPage() {
                         <button type="button" onClick={() => void duplicate(lesson)} aria-label="نسخ الدرس" className="rounded-md p-1.5 text-outline hover:bg-brand-soft hover:text-brand">
                           <Icon name="copy" className="h-4 w-4" />
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => void toggleStatus(lesson)}
-                          aria-label={lesson.status === "published" ? "إخفاء الدرس" : "نشر الدرس"}
-                          className="rounded-md p-1.5 text-outline hover:bg-success-soft hover:text-success-ink"
-                        >
-                          <Icon name={lesson.status === "published" ? "eye-off" : "check-circle"} className="h-4 w-4" />
-                        </button>
+                        {lesson.status === "approved" ? (
+                          <button type="button" onClick={() => void publish(lesson)} aria-label="نشر الدرس" className="rounded-md p-1.5 text-outline hover:bg-success-soft hover:text-success-ink">
+                            <Icon name="check-circle" className="h-4 w-4" />
+                          </button>
+                        ) : null}
+                        {lesson.status === "published" ? (
+                          <button type="button" onClick={() => void unpublish(lesson)} aria-label="إخفاء الدرس" className="rounded-md p-1.5 text-outline hover:bg-warning-soft hover:text-warning-ink">
+                            <Icon name="eye-off" className="h-4 w-4" />
+                          </button>
+                        ) : null}
                         <button type="button" onClick={() => setDeleting(lesson)} aria-label="حذف الدرس" className="rounded-md p-1.5 text-outline hover:bg-danger-soft hover:text-danger-ink">
                           <Icon name="trash" className="h-4 w-4" />
                         </button>

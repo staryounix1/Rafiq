@@ -1,122 +1,246 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useEffect, type ReactNode } from "react";
 import { Icon } from "@/components/icon";
-import { supabase, supabaseConfigured } from "@/lib/supabase";
+import { Logo } from "@/components/logo";
+import { Skeleton, cn } from "@/components/ui";
+import { useAuth } from "@/lib/auth/session";
+import type { PlatformRole } from "@/lib/auth/types";
 
-export type PlatformRole = "teacher" | "parent" | "student";
-
-const storageKey: Record<PlatformRole, string> = {
-  teacher: "rafiq.teacher.handle",
-  parent: "rafiq.parent.handle",
-  student: "rafiq.student.key",
+export const LOGIN_PATH: Record<PlatformRole, string> = {
+  parent: "/parent/login",
+  student: "/student/login",
+  teacher: "/teacher/login",
 };
 
-export type PlatformAccount = {
-  role: PlatformRole;
-  id: string;
-  name: string;
-  status: "active" | "suspended" | "pending";
-  permissions: string[];
-  extra?: string | null;
+export const PLATFORM_NAME: Record<PlatformRole, string> = {
+  parent: "منصة ولي الأمر",
+  student: "منصة التلميذ",
+  teacher: "منصة المعلم",
 };
 
-export function rememberPlatformLogin(role: PlatformRole, handle: string) {
-  try {
-    if (handle?.trim()) window.localStorage.setItem(storageKey[role], handle.trim());
-  } catch {
-    /* storage unavailable */
-  }
-}
-
+/** The signed-in account for one platform, or null while it loads or belongs to another role. */
 export function usePlatformAccount(role: PlatformRole) {
-  const [account, setAccount] = useState<PlatformAccount | null>(null);
-  const [handle, setHandle] = useState("");
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    let alive = true;
-    (async () => {
-      let stored = "";
-      try {
-        stored = window.localStorage.getItem(storageKey[role]) ?? "";
-      } catch {
-        /* ignore */
-      }
-      if (!stored || !supabaseConfigured) {
-        if (alive) setLoading(false);
-        return;
-      }
-      const { data, error } = await supabase.rpc("check_platform_account", {
-        p_role: role,
-        p_handle: stored,
-      });
-      if (!alive) return;
-      setHandle(stored);
-      setAccount(error || !data ? null : (data as PlatformAccount));
-      setLoading(false);
-    })();
-    return () => {
-      alive = false;
-    };
-  }, [role]);
-
-  return { account, handle, loading };
+  const { account, accountLoading, state } = useAuth();
+  const mine = account && account.role === role ? account : null;
+  return {
+    account: mine,
+    handle: mine ? (mine.alias ?? mine.email ?? null) : null,
+    loading: state === "loading" || accountLoading,
+  };
 }
 
-/** Confirms the account exists for a short moment, then fades out of the way. */
-function VerifiedBanner({ name }: { name: string }) {
-  const [visible, setVisible] = useState(false);
-
-  useEffect(() => {
-    setVisible(true);
-    const timer = window.setTimeout(() => setVisible(false), 5000);
-    return () => window.clearTimeout(timer);
-  }, [name]);
-
-  if (!visible) return null;
-
+function Shell({ children }: { children: ReactNode }) {
   return (
-    <div className="mx-auto w-full max-w-[1100px] px-4 pt-3">
-      <div
-        role="status"
-        className="flex animate-rise items-center gap-2 rounded-lg bg-success-soft px-3 py-2 text-[12px] font-bold text-success-ink transition-opacity duration-500"
-      >
-        <Icon name="check-circle" className="h-4 w-4" />
-        الحساب موثّق: {name}
+    <div className="flex min-h-dvh items-center justify-center bg-canvas px-4 py-10 sm:px-6">
+      <div className="w-full max-w-[440px]">
+        <div className="mb-6 flex justify-center">
+          <Logo />
+        </div>
+        {children}
       </div>
     </div>
   );
 }
 
-/** Shows whether the signed-in account is active; suspended accounts are blocked. */
-export function PlatformAccountGate({ role, children }: { role: PlatformRole; children: React.ReactNode }) {
-  const { account } = usePlatformAccount(role);
+function Panel({
+  icon,
+  tone = "brand",
+  title,
+  body,
+  actions,
+}: {
+  icon: string;
+  tone?: "brand" | "danger" | "warning";
+  title: string;
+  body: string;
+  actions?: ReactNode;
+}) {
+  const toneClass =
+    tone === "danger"
+      ? "bg-danger-soft text-danger-ink"
+      : tone === "warning"
+        ? "bg-warning-soft text-warning-ink"
+        : "bg-brand-soft text-brand";
+  return (
+    <div className="card text-center" role={tone === "brand" ? undefined : "status"}>
+      <span className={cn("icon-bubble mx-auto h-12 w-12", toneClass)}>
+        <Icon name={icon} size={24} />
+      </span>
+      <h1 className="mt-4 font-display text-[19px] font-bold leading-snug text-ink">{title}</h1>
+      <p className="mx-auto mt-2 max-w-[42ch] text-[13px] leading-6 text-muted">{body}</p>
+      {actions ? <div className="mt-5 flex flex-col gap-2">{actions}</div> : null}
+    </div>
+  );
+}
 
-  if (account && account.status !== "active") {
+export function PlatformAccountGate({
+  role,
+  children,
+}: {
+  role: PlatformRole;
+  children: ReactNode;
+}) {
+  const router = useRouter();
+  const { state, account, accountLoading, accountError, reloadAccount, signOut } = useAuth();
+
+  useEffect(() => {
+    if (state === "signed-out") {
+      router.replace(LOGIN_PATH[role]);
+    }
+  }, [state, role, router]);
+
+  if (state === "loading" || (state === "signed-in" && accountLoading)) {
     return (
-      <div className="mx-auto w-full max-w-[520px] px-4 py-16">
-        <div className="rounded-xl border border-danger-soft bg-white p-6 text-center">
-          <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-danger-soft text-danger-ink">
-            <Icon name="lock" className="h-6 w-6" />
-          </span>
-          <h1 className="mt-3 font-display text-[18px] font-bold text-ink">الحساب موقوف</h1>
-          <p className="mt-2 text-[13px] leading-7 text-muted">
-            أوقفت إدارة رفيق حساب {account.name} مؤقتًا. تواصل مع الدعم لإعادة التفعيل، وتبقى بياناتك محفوظة.
-          </p>
-          <Link href="/" className="mt-4 inline-flex text-[13px] font-bold text-brand">
-            العودة إلى الصفحة الرئيسية
-          </Link>
+      <div className="min-h-dvh bg-canvas px-4 py-10 sm:px-6" aria-busy="true" aria-live="polite">
+        <div className="mx-auto w-full max-w-[440px] space-y-3">
+          <Skeleton className="h-10 w-28 rounded-xl" />
+          <Skeleton className="h-28 rounded-2xl" />
+          <Skeleton className="h-20 rounded-2xl" />
+          <p className="pt-1 text-center text-[12px] text-outline">جارٍ التحقق من جلستك…</p>
         </div>
       </div>
     );
   }
 
-  return (
-    <>
-      {account ? <VerifiedBanner name={account.name} /> : null}
-      {children}
-    </>
-  );
+  if (state === "unconfigured") {
+    return (
+      <Shell>
+        <Panel
+          icon="warning"
+          tone="warning"
+          title="هذه النسخة بلا اتصال"
+          body="لم تُضبط بيانات قاعدة البيانات في هذه النسخة، لذلك لا يمكن تسجيل الدخول."
+        />
+      </Shell>
+    );
+  }
+
+  if (state === "signed-out") {
+    return (
+      <Shell>
+        <Panel
+          icon="lock"
+          title="تحتاج إلى تسجيل الدخول"
+          body="للعودة إلى حسابك، سجّل الدخول من صفحة الدخول."
+          actions={
+            <Link href={LOGIN_PATH[role]} className="btn-primary w-full">
+              تسجيل الدخول
+            </Link>
+          }
+        />
+      </Shell>
+    );
+  }
+
+  if (accountError) {
+    return (
+      <Shell>
+        <Panel
+          icon="warning"
+          tone="danger"
+          title="تعذّر تحميل الحساب"
+          body={accountError}
+          actions={
+            <>
+              <button type="button" onClick={() => void reloadAccount()} className="btn-primary w-full">
+                <Icon name="refresh" size={16} /> أعد المحاولة
+              </button>
+              <button type="button" onClick={() => void signOut()} className="btn-secondary w-full">
+                تسجيل الخروج
+              </button>
+            </>
+          }
+        />
+      </Shell>
+    );
+  }
+
+  if (!account) {
+    return (
+      <Shell>
+        <Panel
+          icon="user"
+          title="لا يوجد حساب منصة لهذا المستخدم"
+          body="الحساب مسجّل في المصادقة لكنه غير مرتبط بأي منصة. اطلب من الإدارة ربطه، أو أنشئ حساباً جديداً."
+          actions={
+            <>
+              <Link
+                href={role === "teacher" ? "/teacher/signup" : "/parent/signup"}
+                className="btn-primary w-full"
+              >
+                إنشاء حساب جديد
+              </Link>
+              <button type="button" onClick={() => void signOut()} className="btn-secondary w-full">
+                تسجيل الخروج
+              </button>
+            </>
+          }
+        />
+      </Shell>
+    );
+  }
+
+  if (account.role !== role) {
+    return (
+      <Shell>
+        <Panel
+          icon="warning"
+          tone="warning"
+          title="هذا الحساب لمنصة أخرى"
+          body={`سجّلت الدخول بحساب ${PLATFORM_NAME[account.role]}، وهذه ${PLATFORM_NAME[role]}. افتح منصتك من الزر أدناه.`}
+          actions={
+            <>
+              <Link href={`/${account.role}`} className="btn-primary w-full">
+                افتح {PLATFORM_NAME[account.role]}
+              </Link>
+              <button type="button" onClick={() => void signOut()} className="btn-secondary w-full">
+                تسجيل الخروج
+              </button>
+            </>
+          }
+        />
+      </Shell>
+    );
+  }
+
+  if (account.status === "pending") {
+    return (
+      <Shell>
+        <Panel
+          icon="clock"
+          tone="warning"
+          title="حسابك قيد المراجعة"
+          body="أُنشئ حسابك بنجاح، وينتظر تفعيل الإدارة قبل عرض بيانات منصتك. ستصلك رسالة عند التفعيل."
+          actions={
+            <button type="button" onClick={() => void signOut()} className="btn-secondary w-full">
+              تسجيل الخروج
+            </button>
+          }
+        />
+      </Shell>
+    );
+  }
+
+  if (account.status === "suspended") {
+    return (
+      <Shell>
+        <Panel
+          icon="lock"
+          tone="danger"
+          title="الحساب موقوف"
+          body="أوقفت الإدارة هذا الحساب. راجع إدارة المنصة لمعرفة السبب وإعادة التفعيل."
+          actions={
+            <button type="button" onClick={() => void signOut()} className="btn-secondary w-full">
+              تسجيل الخروج
+            </button>
+          }
+        />
+      </Shell>
+    );
+  }
+
+  return <>{children}</>;
 }
