@@ -3,9 +3,11 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Icon } from "@/components/icon";
 import { supabase, supabaseConfigured } from "@/lib/supabase";
-import type { Child } from "@/lib/auth/types";
+import type { Child, ChildLevelOption } from "@/lib/auth/types";
 
 type ManagerState = "loading" | "ready" | "empty" | "error";
+type LevelsState = "loading" | "ready" | "error";
+type DialogMode = { kind: "add" } | { kind: "edit"; child: Child };
 
 type IssuedCode = { childId: string; kind: "invite" | "reset"; code: string };
 
@@ -17,6 +19,8 @@ function mapError(message: string): string {
   if (message.includes("child_already_linked")) return "لهذا الطفل حساب دخول بالفعل.";
   if (message.includes("child_has_no_login")) return "لم يُنشأ دخول لهذا الطفل بعد.";
   if (message.includes("not_your_child")) return "هذا الطفل ليس ضمن أبنائك.";
+  if (message.includes("child_not_found")) return "لم يُعثر على هذا الطفل في حسابك.";
+  if (message.includes("invalid_level")) return "هذا المستوى غير متاح. اختر مستوى من القائمة.";
   if (message.includes("does not exist") || message.includes("schema cache")) {
     return "لم تُطبَّق ترحيلات الحسابات على قاعدة البيانات بعد.";
   }
@@ -27,10 +31,16 @@ export function LinkedChildren() {
   const [children, setChildren] = useState<Child[]>([]);
   const [state, setState] = useState<ManagerState>("loading");
   const [error, setError] = useState<string | null>(null);
-  const [name, setName] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [issued, setIssued] = useState<IssuedCode | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+
+  const [levels, setLevels] = useState<ChildLevelOption[]>([]);
+  const [levelsState, setLevelsState] = useState<LevelsState>("loading");
+  const [dialog, setDialog] = useState<DialogMode | null>(null);
+  const [formName, setFormName] = useState("");
+  const [formLevel, setFormLevel] = useState("");
+  const [formError, setFormError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     if (!supabaseConfigured) {
@@ -49,31 +59,92 @@ export function LinkedChildren() {
     setState(rows.length ? "ready" : "empty");
   }, []);
 
+  const loadLevels = useCallback(async () => {
+    if (!supabaseConfigured) {
+      setLevelsState("error");
+      return;
+    }
+    setLevelsState("loading");
+    const { data, error: rpcError } = await supabase.rpc("child_level_options");
+    if (rpcError) {
+      setLevels([]);
+      setLevelsState("error");
+      return;
+    }
+    setLevels((data ?? []) as ChildLevelOption[]);
+    setLevelsState("ready");
+  }, []);
+
   useEffect(() => {
     void load();
-  }, [load]);
+    void loadLevels();
+  }, [load, loadLevels]);
 
-  async function addChild(event: FormEvent) {
+  useEffect(() => {
+    if (!dialog) return;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = previous;
+    };
+  }, [dialog]);
+
+  useEffect(() => {
+    if (!dialog) return;
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape" && busy !== "save") setDialog(null);
+    }
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [dialog, busy]);
+
+  function openAdd() {
+    setFormName("");
+    setFormLevel("");
+    setFormError(null);
+    setDialog({ kind: "add" });
+    if (levelsState === "error") void loadLevels();
+  }
+
+  function openEdit(child: Child) {
+    setFormName(child.full_name);
+    setFormLevel(child.level_id ?? "");
+    setFormError(null);
+    setDialog({ kind: "edit", child });
+    if (levelsState === "error") void loadLevels();
+  }
+
+  async function saveChild(event: FormEvent) {
     event.preventDefault();
-    const clean = name.trim();
-    if (clean.length < 2) {
-      setError("اكتب اسم الطفل (حرفان على الأقل).");
+    if (!dialog) return;
+    const clean = formName.trim();
+    if (dialog.kind === "add" && clean.length < 2) {
+      setFormError("اكتب اسم الطفل (حرفان على الأقل).");
       return;
     }
-    setBusy("add");
+    setBusy("save");
+    setFormError(null);
     setError(null);
     setNotice(null);
-    const { error: rpcError } = await supabase.rpc("add_child", {
-      p_name: clean,
-      p_level_id: null,
-    });
+    const levelId = formLevel || null;
+    const { error: rpcError } =
+      dialog.kind === "add"
+        ? await supabase.rpc("add_child", { p_name: clean, p_level_id: levelId })
+        : await supabase.rpc("set_child_level", {
+            p_child_id: dialog.child.id,
+            p_level_id: levelId,
+          });
     setBusy(null);
     if (rpcError) {
-      setError(mapError(rpcError.message));
+      setFormError(mapError(rpcError.message));
       return;
     }
-    setName("");
-    setNotice(`أُضيف ${clean}. أنشئ له رمز دعوة ليبدأ الدخول.`);
+    setNotice(
+      dialog.kind === "add"
+        ? `أُضيف ${clean}. أنشئ له رمز دعوة ليبدأ الدخول.`
+        : `حُدِّث مستوى ${dialog.child.full_name}.`,
+    );
+    setDialog(null);
     await load();
   }
 
@@ -124,32 +195,22 @@ export function LinkedChildren() {
 
   return (
     <div className="space-y-4">
-      <form onSubmit={addChild} className="rounded-xl border border-surface-high bg-surface p-4">
-        <label htmlFor="child-name" className="block text-[12.5px] font-bold text-ink">
-          إضافة طفل
-        </label>
-        <p className="mt-1 text-[11.5px] leading-5 text-muted">
-          يظهر الطفل في حسابك مباشرة، ثم تُنشئ له رمز دعوة ليختار اسم دخول وكلمة مرور.
-        </p>
-        <div className="mt-3 flex flex-col gap-2 sm:flex-row">
-          <input
-            id="child-name"
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-            placeholder="اسم الطفل"
-            autoComplete="off"
-            className="h-11 min-w-0 flex-1 rounded-lg border border-surface-high bg-canvas px-3 text-[13px] text-ink outline-none focus-visible:border-brand focus-visible:ring-2 focus-visible:ring-brand/30"
-          />
-          <button
-            type="submit"
-            disabled={busy === "add"}
-            className="inline-flex h-11 items-center justify-center gap-2 rounded-lg bg-brand px-5 text-[13px] font-bold text-white disabled:opacity-60"
-          >
-            <Icon name="plus" className="h-4 w-4" />
-            {busy === "add" ? "جارٍ الإضافة…" : "أضف الطفل"}
-          </button>
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-surface-high bg-surface p-4">
+        <div className="min-w-0">
+          <p className="text-[12.5px] font-bold text-ink">أبناؤك</p>
+          <p className="mt-1 text-[11.5px] leading-5 text-muted">
+            أضف طفلًا وحدّد مستواه الدراسي ليظهر له مقرره، ويمكنك تعديل المستوى في أي وقت.
+          </p>
         </div>
-      </form>
+        <button
+          type="button"
+          onClick={openAdd}
+          className="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-lg bg-brand px-5 text-[13px] font-bold text-white"
+        >
+          <Icon name="plus" className="h-4 w-4" />
+          إضافة طفل
+        </button>
+      </div>
 
       {notice ? <p className="text-[12px] leading-6 text-success-ink">{notice}</p> : null}
       {error ? <p className="text-[12px] leading-6 text-danger-ink">{error}</p> : null}
@@ -158,7 +219,7 @@ export function LinkedChildren() {
         <div className="rounded-xl border border-dashed border-surface-high p-6 text-center">
           <p className="text-[13px] font-bold text-ink">لا يوجد أبناء في حسابك بعد</p>
           <p className="mt-1 text-[12px] leading-6 text-muted">
-            أضف طفلك الأول من النموذج أعلاه، ثم سلّمه رمز الدخول.
+            أضف طفلك الأول من زر «إضافة طفل» أعلاه، ثم سلّمه رمز الدخول.
           </p>
         </div>
       ) : null}
@@ -195,6 +256,14 @@ export function LinkedChildren() {
           </div>
 
           <div className="mt-3 flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => openEdit(child)}
+              className="inline-flex h-11 items-center gap-2 rounded-lg border border-surface-high px-4 text-[12.5px] font-bold text-ink"
+            >
+              <Icon name="pencil" className="h-4 w-4" />
+              تعديل المستوى
+            </button>
             {!child.has_login ? (
               <button
                 type="button"
@@ -243,6 +312,111 @@ export function LinkedChildren() {
         <p className="text-[11px] leading-6 text-danger-ink">
           الحساب الموقوف لا يستطيع الدخول إلى منصة التلميذ إلى أن تعيد الإدارة تفعيله.
         </p>
+      ) : null}
+
+      {dialog ? (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-ink/40 backdrop-blur-sm sm:items-center sm:p-4"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget && busy !== "save") setDialog(null);
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="child-dialog-title"
+            className="max-h-[90vh] w-full overflow-y-auto rounded-t-2xl border border-surface-high bg-surface p-5 pb-6 sm:max-w-md sm:rounded-2xl sm:pb-5"
+          >
+            <h2 id="child-dialog-title" className="text-[14px] font-bold text-ink">
+              {dialog.kind === "add" ? "إضافة طفل" : `تعديل مستوى ${dialog.child.full_name}`}
+            </h2>
+            <form onSubmit={saveChild} className="mt-4 space-y-4">
+              {dialog.kind === "add" ? (
+                <div>
+                  <label
+                    htmlFor="child-dialog-name"
+                    className="block text-[12px] font-bold text-ink"
+                  >
+                    اسم الطفل
+                  </label>
+                  <input
+                    id="child-dialog-name"
+                    value={formName}
+                    onChange={(event) => setFormName(event.target.value)}
+                    placeholder="اسم الطفل"
+                    autoComplete="off"
+                    autoFocus
+                    className="mt-1 h-11 w-full rounded-lg border border-surface-high bg-canvas px-3 text-[13px] text-ink outline-none focus-visible:border-brand focus-visible:ring-2 focus-visible:ring-brand/30"
+                  />
+                </div>
+              ) : null}
+
+              <div>
+                <label
+                  htmlFor="child-dialog-level"
+                  className="block text-[12px] font-bold text-ink"
+                >
+                  المستوى الدراسي
+                </label>
+                <select
+                  id="child-dialog-level"
+                  value={formLevel}
+                  onChange={(event) => setFormLevel(event.target.value)}
+                  className="mt-1 h-11 w-full rounded-lg border border-surface-high bg-canvas px-3 text-[13px] text-ink outline-none focus-visible:border-brand focus-visible:ring-2 focus-visible:ring-brand/30"
+                >
+                  <option value="">بلا مستوى</option>
+                  {levels.map((level) => (
+                    <option key={level.id} value={level.id}>
+                      {level.stage ? `${level.name} — ${level.stage}` : level.name}
+                    </option>
+                  ))}
+                </select>
+                {levelsState === "loading" ? (
+                  <p className="mt-1 text-[11px] leading-5 text-outline">جارٍ تحميل المستويات…</p>
+                ) : null}
+                {levelsState === "error" ? (
+                  <p className="mt-1 text-[11px] leading-5 text-danger-ink">
+                    تعذّر تحميل قائمة المستويات. يمكنك الحفظ بلا مستوى وتعديله لاحقًا.
+                  </p>
+                ) : null}
+                <p className="mt-2 text-[11px] leading-5 text-outline">
+                  {formLevel
+                    ? "المستوى يحدّد المقرر الذي يراه الطفل في منصته."
+                    : "بلا مستوى: لن يرى الطفل مقررًا حتى تحدّد مستواه."}
+                </p>
+              </div>
+
+              {dialog.kind === "edit" ? (
+                <p className="rounded-lg border border-warning-soft bg-warning-soft/60 p-3 text-[11.5px] leading-6 text-warning-ink">
+                  تغيير المستوى يغيّر المقرر الظاهر للطفل. تقدّمه في المستوى القديم يبقى محفوظًا
+                  ولا يُحذف.
+                </p>
+              ) : null}
+
+              {formError ? (
+                <p className="text-[12px] leading-6 text-danger-ink">{formError}</p>
+              ) : null}
+
+              <div className="flex flex-col gap-2 sm:flex-row-reverse">
+                <button
+                  type="submit"
+                  disabled={busy === "save"}
+                  className="inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-lg bg-brand px-5 text-[13px] font-bold text-white disabled:opacity-60"
+                >
+                  {busy === "save" ? "جارٍ الحفظ…" : "حفظ"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDialog(null)}
+                  disabled={busy === "save"}
+                  className="inline-flex h-11 flex-1 items-center justify-center rounded-lg border border-surface-high px-5 text-[13px] font-bold text-ink disabled:opacity-60"
+                >
+                  إلغاء
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
       ) : null}
     </div>
   );

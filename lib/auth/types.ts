@@ -24,6 +24,12 @@ export type Child = {
   has_login: boolean;
 };
 
+export type ChildLevelOption = {
+  id: string;
+  name: string;
+  stage: string;
+};
+
 export type AuthResult =
   | { ok: true; needsConfirmation?: boolean }
   | { ok: false; code?: string; message: string };

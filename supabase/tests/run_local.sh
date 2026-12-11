@@ -122,6 +122,9 @@ echo "p5_admin_read_and_progress.sql: passed"
 "${PSQL[@]}" -d rafiq -f "$ROOT/supabase/tests/p5_signup_provisioning.sql"
 echo "p5_signup_provisioning.sql: passed"
 
+"${PSQL[@]}" -d rafiq -f "$ROOT/supabase/tests/p6_child_level.sql"
+echo "p6_child_level.sql: passed"
+
 # Rollback smoke: 0016_down restores the 0013 + 0014 shape, and 0016 re-applies.
 cat > "$WORK/rollback_check_0016.sql" <<'SQL'
 do $$
@@ -298,3 +301,42 @@ end $$;
 SQL
 "${PSQL[@]}" -d rafiq -f "$WORK/reapply_check_0018.sql"
 echo "rollback/0018_down.sql: passed"
+
+cat > "$WORK/rollback_check_0019.sql" <<'SQL'
+do $$
+begin
+  if to_regprocedure('rafiq.set_child_level(uuid, uuid)') is not null then
+    raise exception 'rollback left set_child_level in place';
+  end if;
+  if to_regprocedure('rafiq.child_level_options()') is not null then
+    raise exception 'rollback left child_level_options in place';
+  end if;
+  if not has_function_privilege('authenticated', 'rafiq.add_child(text, uuid)', 'execute') then
+    raise exception 'rollback dropped the add_child grant';
+  end if;
+  raise notice 'ok: 0019_down drops the new functions and keeps add_child';
+end $$;
+SQL
+
+"${PSQL[@]}" -d rafiq -f "$ROOT/supabase/rollback/0019_down.sql"
+"${PSQL[@]}" -d rafiq -f "$WORK/rollback_check_0019.sql"
+"${PSQL[@]}" -d rafiq -f "$ROOT/supabase/migrations/0019_child_level.sql" >/dev/null
+
+cat > "$WORK/reapply_check_0019.sql" <<'SQL'
+do $$
+begin
+  if to_regprocedure('rafiq.set_child_level(uuid, uuid)') is null then
+    raise exception 're-applied 0019 left no set_child_level';
+  end if;
+  if to_regprocedure('rafiq.child_level_options()') is null then
+    raise exception 're-applied 0019 left no child_level_options';
+  end if;
+  if has_function_privilege('anon', 'rafiq.child_level_options()', 'execute') then
+    raise exception 're-applied 0019 exposed child_level_options to anon';
+  end if;
+  raise notice 'ok: 0019 re-applies with the same grants';
+end $$;
+SQL
+"${PSQL[@]}" -d rafiq -f "$WORK/reapply_check_0019.sql"
+echo "rollback/0019_down.sql: passed"
+
