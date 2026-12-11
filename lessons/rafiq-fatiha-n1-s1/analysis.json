@@ -1,0 +1,67 @@
+{
+  "lesson_id": "rafiq-fatiha-n1-s1",
+  "source": {
+    "file": "AR_N1_S1_FATIHA.pdf",
+    "pages": 1,
+    "language": "ar",
+    "designer": "الأستاذ أمين السحيمي",
+    "format": "خطة درس للمعلم على شكل جدول مراحل وأنشطة"
+  },
+  "curriculum": {
+    "subject": "التربية الإسلامية",
+    "entry": "التزكية (القرآن الكريم)",
+    "unit": { "value": "1", "provenance": "document" },
+    "level": "المستوى الأول",
+    "week": null,
+    "school_year": null,
+    "unspecified": ["week", "school_year"],
+    "sessions_count": { "value": 2, "provenance": "document" },
+    "session_minutes": {
+      "value": 45,
+      "provenance": "pedagogical_suggestion",
+      "note": "المدة غير مذكورة في وثيقة الدرس؛ 45 دقيقة لكل حصة اقتراح بيداغوجي."
+    }
+  },
+  "lesson": {
+    "title": "سورة الفاتحة",
+    "kind": "حفظ وفهم",
+    "verses_count": 7
+  },
+  "content_inventory": {
+    "objectives": 3,
+    "sessions": 2,
+    "stages": [
+      "الاستماع",
+      "فهم المعنى العام للسورة",
+      "تمهيد",
+      "الحفظ والاستظهار",
+      "توظيف السورة في الصلاة"
+    ],
+    "assessment_in_source": false
+  },
+  "prior_knowledge": [
+    { "text": "التمييز السمعي للحروف العربية وأصواتها", "provenance": "inference" },
+    { "text": "القدرة على ترديد جمل قصيرة شفهيًا", "provenance": "inference" }
+  ],
+  "expected_difficulties": [
+    {
+      "text": "ضبط حفظ السبع آيات بالترتيب دون خطأ",
+      "provenance": "document",
+      "source_quote": "يحفظ المتعلمون سورة الفاتحة بالتدرج آية آية."
+    },
+    {
+      "text": "فهم مفردات المعنى العام: المغضوب عليهم، الضالين",
+      "provenance": "document",
+      "source_quote": "يفهم المتعلمون المعنى العام لسورة الفاتحة."
+    },
+    {
+      "text": "محاكاة التلاوة الصحيحة مع قواعد التجويد المضمرة",
+      "provenance": "document",
+      "source_quote": "يحاكي المتعلمون التلاوة الصحيحة في الحفظ والاستظهار - قواعد التجويد مضمرة."
+    }
+  ],
+  "notes": [
+    "الوثيقة خطة معلم، لذلك تنفصل فيها الأنشطة الصفية عن محتوى التلميذ.",
+    "لا تتضمن الوثيقة أسئلة تقويم، فجميع أسئلة assessment.json اقتراحات بيداغوجية."
+  ]
+}

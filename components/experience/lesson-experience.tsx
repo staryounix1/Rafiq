@@ -77,14 +77,18 @@ export function LessonExperience({
   lesson,
   back = "/student/lessons",
   title,
+  questions: providedQuestions,
+  offline = false,
 }: {
   lessonId: string;
   lesson: LessonRecord | null;
   back?: string;
   title?: string;
+  questions?: Question[];
+  offline?: boolean;
 }) {
   const [settings, setSettings] = useState<ExperienceSettings>(() => normalizeExperience(null));
-  const [questions, setQuestions] = useState<Question[]>([]);
+  const [questions, setQuestions] = useState<Question[]>(providedQuestions ?? []);
   const [saved, setSaved] = useState<SavedProgress | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -108,9 +112,9 @@ export function LessonExperience({
   useEffect(() => {
     let alive = true;
     (async () => {
-      const config = await loadExperience(lessonId);
-      let rows: Question[] = [];
-      if (supabaseConfigured) {
+      const config = offline ? normalizeExperience(null) : await loadExperience(lessonId);
+      let rows: Question[] = providedQuestions ?? [];
+      if (!offline && supabaseConfigured && !rows.length) {
         rows = (await fetchLessonQuestions(lessonId)) ?? [];
       }
       if (!rows.length) {
@@ -135,7 +139,7 @@ export function LessonExperience({
       setSettings(config);
       setQuestions(rows);
       setLoading(false);
-      if (supabaseConfigured) {
+      if (!offline && supabaseConfigured) {
         void supabase.rpc("log_usage", {
           p_event: "lesson_start",
           p_entity: "lesson",
@@ -147,11 +151,15 @@ export function LessonExperience({
     return () => {
       alive = false;
     };
-  }, [lessonId]);
+  }, [lessonId, offline, providedQuestions]);
 
   useEffect(() => {
+    if (offline) {
+      setSaved(null);
+      return;
+    }
     void fetchProgress().then((list) => setSaved(list.find((p) => p.lesson_id === lessonId) ?? null));
-  }, [lessonId]);
+  }, [lessonId, offline]);
 
   const flow = useMemo(() => executableFlow(settings), [settings]);
 
@@ -245,7 +253,7 @@ export function LessonExperience({
     checked && !correct && !canRetry && settings.gate.require_correct_to_advance;
 
   useEffect(() => {
-    if (stage !== "result" || saveOnce.current || !lesson) return;
+    if (offline || stage !== "result" || saveOnce.current || !lesson) return;
     saveOnce.current = true;
     void saveProgress({
       lessonId,
@@ -267,9 +275,9 @@ export function LessonExperience({
         }
       } else if (res.error && res.error !== "offline") setSavedError(res.error);
     });
-  }, [stage, lesson, lessonId, score, maxScore, passed, results]);
+  }, [stage, lesson, lessonId, score, maxScore, passed, results, offline]);
 
-  if (!interactiveLessons) {
+  if (!offline && !interactiveLessons) {
     return (
       <Panel className="p-6">
         <Notice tone="info">التجربة التفاعلية موقوفة مؤقتًا من إدارة التطبيق. يمكنك قراءة الدرس من صفحة الدرس.</Notice>

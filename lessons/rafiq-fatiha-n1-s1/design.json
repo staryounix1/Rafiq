@@ -1,0 +1,102 @@
+{
+  "lesson_id": "rafiq-fatiha-n1-s1",
+  "sessions_in_source": 2,
+  "session_minutes": {
+    "value": 45,
+    "provenance": "pedagogical_suggestion",
+    "note": "وثيقة الدرس تحدد حصتين دون مدة؛ التوزيع الزمني أدناه اقتراح بيداغوجي."
+  },
+  "sessions": [
+    {
+      "id": 1,
+      "title": "الحصة الأولى",
+      "minutes": 45,
+      "stages": [
+        {
+          "key": "listen",
+          "label": "الاستماع",
+          "minutes": 10,
+          "activity": "يستمع المتعلمون لتلاوة سورة الفاتحة كاملة، ثم أرتل الآيات وأطالب المتعلمين بالإنصات والتتبع.",
+          "provenance": "document",
+          "minutes_provenance": "pedagogical_suggestion"
+        },
+        {
+          "key": "meaning",
+          "label": "فهم المعنى العام للسورة",
+          "minutes": 25,
+          "activity": "أشرح المعنى العام للسورة: تمجيد الله والثناء عليه بصفات الكمال، وإفراده بالعبادة والطاعة، والاستعانة به، وطلب الهداية إلى الصراط المستقيم، والبعد عن طريق أهل الغضب والضلال.",
+          "provenance": "document",
+          "minutes_provenance": "pedagogical_suggestion"
+        },
+        {
+          "key": "discuss",
+          "label": "أسئلة حول المعنى الإجمالي",
+          "minutes": 8,
+          "activity": "أوجه أسئلة حول المعنى الإجمالي لسورة الفاتحة، ويعبر المتعلمون عنه بكلامهم.",
+          "provenance": "document",
+          "minutes_provenance": "pedagogical_suggestion"
+        },
+        {
+          "key": "close",
+          "label": "الختام",
+          "minutes": 2,
+          "activity": "تلخيص شفهي لما ورد في الحصة والتمهيد لحصة الحفظ.",
+          "provenance": "pedagogical_suggestion",
+          "minutes_provenance": "pedagogical_suggestion"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "الحصة الثانية",
+      "minutes": 45,
+      "stages": [
+        {
+          "key": "recall",
+          "label": "تمهيد: التذكير بالمعنى العام",
+          "minutes": 5,
+          "activity": "التذكير بالمعنى العام لسورة الفاتحة قبل الانتقال إلى الحفظ.",
+          "provenance": "document",
+          "minutes_provenance": "pedagogical_suggestion"
+        },
+        {
+          "key": "memorize",
+          "label": "الحفظ والاستظهار",
+          "minutes": 25,
+          "activity": "يحفظ المتعلمون سورة الفاتحة بالتدرج آية آية، ويستظهرونها، ويحاكون التلاوة الصحيحة في الحفظ والاستظهار مع قواعد التجويد المضمرة.",
+          "provenance": "document",
+          "minutes_provenance": "pedagogical_suggestion"
+        },
+        {
+          "key": "apply",
+          "label": "توظيف السورة في الصلاة",
+          "minutes": 10,
+          "activity": "يهتدي المتعلمون لحفظ الفاتحة لعبادة ربهم ولأداء صلاتهم، ويقرؤونها في كل ركعة من ركعات الصلوات.",
+          "provenance": "document",
+          "minutes_provenance": "pedagogical_suggestion"
+        },
+        {
+          "key": "assess",
+          "label": "تقويم ختامي",
+          "minutes": 5,
+          "activity": "استظهار فردي قصير ومراجعة الأخطاء الشائعة في التلاوة والحفظ.",
+          "provenance": "pedagogical_suggestion",
+          "minutes_provenance": "pedagogical_suggestion"
+        }
+      ]
+    }
+  ],
+  "total_minutes": 90,
+  "methods": [
+    { "text": "الاستماع والتتبع", "provenance": "document" },
+    { "text": "الشرح والحوار والأسئلة", "provenance": "document" },
+    { "text": "الحفظ بالتدرج آية آية والاستظهار", "provenance": "document" },
+    { "text": "محاكاة التلاوة الصحيحة", "provenance": "document" }
+  ],
+  "materials": [
+    "كتاب التلميذ",
+    "السبورة",
+    "الشرح",
+    "الأسئلة"
+  ]
+}

@@ -1,0 +1,90 @@
+{
+  "lesson_id": "rafiq-fatiha-n1-s1",
+  "assessment_policy": {
+    "source_has_assessment": false,
+    "provenance": "pedagogical_suggestion",
+    "note": "الوثيقة لا تتضمن أسئلة تقويم؛ هذه الأسئلة مقترحة ومشتقة من نص الدرس."
+  },
+  "questions": [
+    {
+      "id": "q-1",
+      "type": "mcq",
+      "difficulty": "easy",
+      "prompt": "كم عدد آيات سورة الفاتحة؟",
+      "options": ["خمس آيات", "ست آيات", "سبع آيات", "تسع آيات"],
+      "answer": 2,
+      "hint": "عدّ الآيات المرقمة في الوثيقة.",
+      "explanation": "سورة الفاتحة سبع آيات، من (بسم الله الرحمن الرحيم) إلى (ولا الضالين).",
+      "points": 1,
+      "sort": 1,
+      "provenance": "pedagogical_suggestion",
+      "source_reference": "الآيات 1-7"
+    },
+    {
+      "id": "q-2",
+      "type": "mcq",
+      "difficulty": "medium",
+      "prompt": "ما الذي تدل عليه الآية: (إِيَّاكَ نَعْبُدُ وَإِيَّاكَ نَسْتَعِينُ)؟",
+      "options": [
+        "إفراد الله بالعبادة والاستعانة",
+        "العبادة لله والاستعانة بالناس",
+        "طلب الهداية فقط",
+        "الثناء على الأنبياء"
+      ],
+      "answer": 0,
+      "hint": "تأمل كلمة (إياك) المكررة.",
+      "explanation": "الآية تدل على إفراد الله سبحانه بالعبادة والاستعانة، كما ورد في المعنى العام للدرس.",
+      "points": 1,
+      "sort": 2,
+      "provenance": "pedagogical_suggestion",
+      "source_reference": "الآية 5 والمعنى العام للسورة"
+    },
+    {
+      "id": "q-3",
+      "type": "short",
+      "difficulty": "easy",
+      "prompt": "أكمل الآية: (اهْدِنَا ......)",
+      "options": [],
+      "answer": "الصراط المستقيم",
+      "hint": "الآية السادسة في السورة.",
+      "explanation": "الآية السادسة: (اهْدِنَا الصِّرَاطَ الْمُسْتَقِيمَ)، ومعناها سؤال الله التوفيق إلى الطريق الواضح المستقيم.",
+      "points": 1,
+      "sort": 3,
+      "provenance": "pedagogical_suggestion",
+      "source_reference": "الآية 6"
+    },
+    {
+      "id": "q-4",
+      "type": "mcq",
+      "difficulty": "easy",
+      "prompt": "متى نقرأ سورة الفاتحة في الصلاة؟",
+      "options": [
+        "في الركعة الأولى فقط",
+        "في كل ركعة",
+        "في الركعة الأخيرة فقط",
+        "في صلاة الفجر فقط"
+      ],
+      "answer": 1,
+      "hint": "راجع مرحلة توظيف السورة في الصلاة.",
+      "explanation": "أقرأ الفاتحة في كل ركعة من ركعات الصلوات.",
+      "points": 1,
+      "sort": 4,
+      "provenance": "pedagogical_suggestion",
+      "source_reference": "مرحلة توظيف السورة في الصلاة"
+    },
+    {
+      "id": "q-5",
+      "type": "short",
+      "difficulty": "medium",
+      "prompt": "أكمل الآية: (مَالِكِ يَوْمِ ......)",
+      "options": [],
+      "answer": "الدين",
+      "hint": "الآية الرابعة في السورة.",
+      "explanation": "الآية الرابعة: (مَالِكِ يَوْمِ الدِّينِ)، أي مالك يوم الحساب والجزاء.",
+      "points": 1,
+      "sort": 5,
+      "provenance": "pedagogical_suggestion",
+      "source_reference": "الآية 4"
+    }
+  ]
+}
