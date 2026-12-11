@@ -16,6 +16,8 @@ export type AdminProfile = {
 
 type AdminState = {
   profile: AdminProfile | null;
+  /** E-mail of the signed-in auth user, whatever its rights — null when there is no session. */
+  sessionEmail: string | null;
   loading: boolean;
   error: string | null;
   reload: () => Promise<void>;
@@ -30,10 +32,12 @@ const AdminContext = createContext<AdminState | null>(null);
 
 export function AdminProvider({ children }: { children: React.ReactNode }) {
   const [profile, setProfile] = useState<AdminProfile | null>(null);
+  const [sessionEmail, setSessionEmail] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const router = useRouter();
   const signedOut = useRef(false);
+  const pendingReload = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const signOut = useCallback(async () => {
     signedOut.current = true;
@@ -56,18 +60,30 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
     const user = sessionData.session?.user;
     if (!user) {
       setProfile(null);
+      setSessionEmail(null);
+      setError(null);
       setLoading(false);
       return;
     }
+    setSessionEmail(user.email ?? null);
     const { data, error: profileError } = await supabase
       .from("profiles")
       .select("id,email,display_name,is_super_admin,active,must_change_password,last_login_at")
       .eq("id", user.id)
       .maybeSingle();
 
-    if (profileError || !data) {
-      setError(profileError?.message ?? "تعذّر قراءة صلاحيات الحساب.");
+    if (profileError) {
+      setError(profileError.message);
       setProfile(null);
+      setLoading(false);
+      return;
+    }
+    if (!data) {
+      // A real session without an administrative profile: a parent or teacher account was
+      // used on this screen. That is not an error to report as a failed query — the layout
+      // names it and offers the way back to the gate.
+      setProfile(null);
+      setError(null);
       setLoading(false);
       return;
     }
@@ -111,10 +127,30 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
     const { data: listener } = supabase.auth.onAuthStateChange((event) => {
       if (event === "SIGNED_OUT" && !signedOut.current) {
         setProfile(null);
+        setSessionEmail(null);
         router.replace("/admin/gate");
+        return;
+      }
+      if (event === "SIGNED_IN") {
+        // Signing in from /admin/gate happens with this provider already mounted: without
+        // this reload the panel kept the pre-login state (no profile → "جلسة إدارية مطلوبة").
+        signedOut.current = false;
+        setLoading(true);
+        // supabase-js holds its auth lock while it notifies listeners, so a getSession()
+        // started from inside this callback can wait on the lock the callback holds.
+        // Deferring to a fresh task releases the lock first.
+        if (pendingReload.current) clearTimeout(pendingReload.current);
+        pendingReload.current = setTimeout(() => {
+          pendingReload.current = null;
+          void loadProfile();
+        }, 0);
       }
     });
-    return () => listener.subscription.unsubscribe();
+    return () => {
+      if (pendingReload.current) clearTimeout(pendingReload.current);
+      pendingReload.current = null;
+      listener.subscription.unsubscribe();
+    };
   }, [loadProfile, router]);
 
   // Administrative sessions end after 30 minutes without activity.
@@ -143,7 +179,9 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
   }, [profile, signOut]);
 
   return (
-    <AdminContext.Provider value={{ profile, loading, error, reload, signOut, changePassword }}>
+    <AdminContext.Provider
+      value={{ profile, sessionEmail, loading, error, reload, signOut, changePassword }}
+    >
       {children}
     </AdminContext.Provider>
   );

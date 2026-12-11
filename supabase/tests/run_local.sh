@@ -51,7 +51,8 @@ create table auth.users (
   raw_app_meta_data jsonb,
   raw_user_meta_data jsonb,
   is_sso_user boolean default false,
-  is_anonymous boolean default false
+  is_anonymous boolean default false,
+  deleted_at timestamptz
 );
 
 create table auth.identities (
@@ -117,6 +118,9 @@ echo "p4_attempt_integrity.sql: passed"
 
 "${PSQL[@]}" -d rafiq -f "$ROOT/supabase/tests/p5_admin_read_and_progress.sql"
 echo "p5_admin_read_and_progress.sql: passed"
+
+"${PSQL[@]}" -d rafiq -f "$ROOT/supabase/tests/p5_signup_provisioning.sql"
+echo "p5_signup_provisioning.sql: passed"
 
 # Rollback smoke: 0016_down restores the 0013 + 0014 shape, and 0016 re-applies.
 cat > "$WORK/rollback_check_0016.sql" <<'SQL'
@@ -192,3 +196,105 @@ SQL
 "${PSQL[@]}" -d rafiq -f "$WORK/rollback_check.sql"
 "${PSQL[@]}" -d rafiq -f "$ROOT/supabase/migrations/0015_attempt_integrity.sql"
 echo "rollback/0015_down.sql: passed"
+
+# Rollback smoke: 0018_down removes only the rows 0018 created, restores the 0010 body and
+# keeps the trigger 0010 installed; re-applying 0018 repairs the account again.
+"${PSQL[@]}" -d rafiq <<'SQL'
+do $$
+begin
+  execute 'alter table auth.users disable trigger on_auth_user_created';
+  insert into auth.users (instance_id, id, aud, role, email, encrypted_password,
+                          email_confirmed_at, created_at, updated_at,
+                          raw_app_meta_data, raw_user_meta_data,
+                          is_sso_user, is_anonymous, deleted_at)
+  values ('00000000-0000-0000-0000-000000000000', 'e5000000-0000-0000-0000-000000000001',
+          'authenticated', 'authenticated', 'p5-rollback@rafiq.test', null, now(), now(), now(),
+          '{}'::jsonb, '{"rafiq_role":"parent"}'::jsonb, false, false, null);
+  execute 'alter table auth.users enable trigger on_auth_user_created';
+
+  perform rafiq.provision_missing_accounts();
+  if not exists (
+    select 1 from rafiq.parent_accounts where auth_user_id = 'e5000000-0000-0000-0000-000000000001'
+  ) then
+    raise exception 'the repair did not create the pre-trigger account';
+  end if;
+end $$;
+SQL
+
+cat > "$WORK/rollback_check_0018.sql" <<'SQL'
+do $$
+declare
+  v_repaired uuid := 'e5000000-0000-0000-0000-000000000001';
+  v_fresh uuid := 'e5000000-0000-0000-0000-000000000002';
+begin
+  if to_regclass('rafiq.signup_repairs') is not null then
+    raise exception 'rollback left rafiq.signup_repairs in place';
+  end if;
+  if to_regclass('rafiq.signup_health') is not null then
+    raise exception 'rollback left rafiq.signup_health in place';
+  end if;
+  if to_regprocedure('rafiq.provision_missing_accounts()') is not null then
+    raise exception 'rollback left provision_missing_accounts in place';
+  end if;
+  if to_regclass('rafiq.signup_provisioning_state') is not null then
+    raise exception 'rollback left rafiq.signup_provisioning_state in place';
+  end if;
+  if not exists (
+    select 1 from pg_trigger t
+    join pg_class c on c.oid = t.tgrelid
+    join pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = 'auth' and c.relname = 'users'
+      and t.tgname = 'on_auth_user_created' and t.tgenabled <> 'D'
+  ) then
+    raise exception 'rollback dropped a trigger that 0010 had installed';
+  end if;
+  if exists (select 1 from rafiq.parent_accounts where auth_user_id = v_repaired) then
+    raise exception 'rollback kept the row that 0018 created';
+  end if;
+
+  insert into auth.users (instance_id, id, aud, role, email, encrypted_password,
+                          email_confirmed_at, created_at, updated_at,
+                          raw_app_meta_data, raw_user_meta_data,
+                          is_sso_user, is_anonymous, deleted_at)
+  values ('00000000-0000-0000-0000-000000000000', v_fresh,
+          'authenticated', 'authenticated', 'p5-rollback-2@rafiq.test', null, now(), now(), now(),
+          '{}'::jsonb, '{"rafiq_role":"parent"}'::jsonb, false, false, null);
+  if not exists (select 1 from rafiq.parent_accounts where auth_user_id = v_fresh) then
+    raise exception 'the restored 0010 body does not provision a parent row';
+  end if;
+  raise notice 'ok: 0018_down restores the 0010 shape';
+end $$;
+SQL
+
+"${PSQL[@]}" -d rafiq -f "$ROOT/supabase/rollback/0018_down.sql"
+"${PSQL[@]}" -d rafiq -f "$WORK/rollback_check_0018.sql"
+"${PSQL[@]}" -d rafiq -f "$ROOT/supabase/migrations/0018_signup_provisioning.sql" >/dev/null
+
+cat > "$WORK/reapply_check_0018.sql" <<'SQL'
+do $$
+begin
+  if to_regclass('rafiq.signup_health') is null then
+    raise exception 're-applied 0018 left no signup_health view';
+  end if;
+  if to_regclass('rafiq.signup_repairs') is null then
+    raise exception 're-applied 0018 left no signup_repairs table';
+  end if;
+  if not exists (
+    select 1 from rafiq.parent_accounts where auth_user_id = 'e5000000-0000-0000-0000-000000000001'
+  ) then
+    raise exception 're-applied 0018 did not repair the account it had removed';
+  end if;
+  if not exists (
+    select 1 from pg_trigger t
+    join pg_class c on c.oid = t.tgrelid
+    join pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = 'auth' and c.relname = 'users'
+      and t.tgname = 'on_auth_user_created' and t.tgenabled <> 'D'
+  ) then
+    raise exception 're-applied 0018 left the trigger missing';
+  end if;
+  raise notice 'ok: 0018 re-applies and repairs again';
+end $$;
+SQL
+"${PSQL[@]}" -d rafiq -f "$WORK/reapply_check_0018.sql"
+echo "rollback/0018_down.sql: passed"

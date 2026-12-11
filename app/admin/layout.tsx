@@ -145,7 +145,7 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
 }
 
 function Shell({ children }: { children: React.ReactNode }) {
-  const { profile, loading, error } = useAdmin();
+  const { profile, sessionEmail, loading, error, reload, signOut } = useAdmin();
   const [drawer, setDrawer] = useState(false);
   const pathname = usePathname();
   const isGate = pathname.replace(/\/+$/, "") === "/admin/gate";
@@ -168,15 +168,50 @@ function Shell({ children }: { children: React.ReactNode }) {
   }
 
   if (!profile) {
+    // Three separate states: no session at all, a signed-in account that is not an
+    // administrator, and a failed profile query. They used to collapse into one message,
+    // so a real session was reported as "تعذّر قراءة صلاحيات الحساب".
+    const signedIn = Boolean(sessionEmail);
+    const title = !signedIn
+      ? "جلسة إدارية مطلوبة"
+      : error
+        ? "تعذّر قراءة صلاحيات الحساب"
+        : "هذا الحساب لا يملك صلاحية الدخول";
+    const body = !signedIn
+      ? error ?? "افتح شاشة التحقق الإدارية وسجّل الدخول بحساب المدير."
+      : error
+        ? error
+        : `الحساب المسجَّل الآن ${sessionEmail} ليس حساب مدير، ولوحة التحكم لا تمنحه أي صلاحية.`;
     return (
       <main className="flex min-h-dvh items-center justify-center bg-surface-low px-4">
         <div className="w-full max-w-sm rounded-xl border border-surface-high bg-white p-6 text-center">
           <Icon name="lock" className="mx-auto h-8 w-8 text-brand" />
-          <h1 className="mt-3 font-display text-[18px] font-bold text-ink">جلسة إدارية مطلوبة</h1>
-          <p className="mt-1 text-[13px] leading-6 text-outline">{error ?? "افتح شاشة التحقق الإدارية للمتابعة."}</p>
-          <Link href="/admin/gate" className="mt-4 inline-flex min-h-[40px] items-center rounded-md bg-brand px-4 text-[13px] font-bold text-white">
-            شاشة التحقق
-          </Link>
+          <h1 className="mt-3 font-display text-[18px] font-bold text-ink">{title}</h1>
+          <p className="mt-1 break-words text-[13px] leading-6 text-outline">{body}</p>
+          {signedIn ? (
+            <div className="mt-4 flex flex-col items-stretch gap-2">
+              {error ? (
+                <button
+                  type="button"
+                  onClick={() => void reload()}
+                  className="inline-flex min-h-[40px] items-center justify-center rounded-md border border-surface-high px-4 text-[13px] font-bold text-brand"
+                >
+                  إعادة المحاولة
+                </button>
+              ) : null}
+              <button
+                type="button"
+                onClick={() => void signOut()}
+                className="inline-flex min-h-[40px] items-center justify-center rounded-md bg-brand px-4 text-[13px] font-bold text-white"
+              >
+                تسجيل الخروج والدخول بحساب المدير
+              </button>
+            </div>
+          ) : (
+            <Link href="/admin/gate" className="mt-4 inline-flex min-h-[40px] items-center rounded-md bg-brand px-4 text-[13px] font-bold text-white">
+              شاشة التحقق
+            </Link>
+          )}
         </div>
       </main>
     );
