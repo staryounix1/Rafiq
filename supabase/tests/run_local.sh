@@ -128,6 +128,9 @@ echo "p6_child_level.sql: passed"
 "${PSQL[@]}" -d rafiq -f "$ROOT/supabase/tests/p7_official_levels.sql"
 echo "p7_official_levels.sql: passed"
 
+"${PSQL[@]}" -d rafiq -f "$ROOT/supabase/tests/p8_units_entries.sql"
+echo "p8_units_entries.sql: passed"
+
 # Rollback smoke: 0016_down restores the 0013 + 0014 shape, and 0016 re-applies.
 cat > "$WORK/rollback_check_0016.sql" <<'SQL'
 do $$
@@ -343,6 +346,69 @@ SQL
 "${PSQL[@]}" -d rafiq -f "$WORK/reapply_check_0019.sql"
 echo "rollback/0019_down.sql: passed"
 
+# 0021 rests on the 0020 ladder: it seeds subjects onto those levels, so its
+# rollback has to run before 0020's. It removes exactly what 0021 created and
+# leaves the year with the two demo subjects and three themed units it started with.
+cat > "$WORK/rollback_check_0021.sql" <<'SQL'
+do $$
+declare
+  v_year uuid;
+  v_subjects integer;
+  v_units integer;
+begin
+  select l.year_id into v_year
+  from rafiq.units u
+  join rafiq.subjects s on s.id = u.subject_id
+  join rafiq.levels l on l.id = s.level_id
+  where u.title = 'الوحدة 3 · الأعداد والعمليات'
+  limit 1;
+
+  if exists (
+    select 1 from information_schema.columns
+    where table_schema = 'rafiq' and table_name = 'units' and column_name = 'entry'
+  ) then
+    raise exception 'rollback left units.entry in place';
+  end if;
+  if to_regclass('rafiq.curriculum_seed_log') is not null then
+    raise exception 'rollback left curriculum_seed_log in place';
+  end if;
+  if exists (select 1 from rafiq.lessons where slug = 'rafiq-fatiha-n1-s1') then
+    raise exception 'rollback kept the demo lesson';
+  end if;
+
+  select count(*) into v_subjects
+  from rafiq.subjects s join rafiq.levels l on l.id = s.level_id
+  where l.year_id = v_year;
+  if v_subjects <> 2 then
+    raise exception 'rollback left % subjects in the seeded year, expected the 2 that were there', v_subjects;
+  end if;
+
+  select count(*) into v_units
+  from rafiq.units u
+  join rafiq.subjects s on s.id = u.subject_id
+  join rafiq.levels l on l.id = s.level_id
+  where l.year_id = v_year;
+  if v_units <> 3 then
+    raise exception 'rollback left % units in the seeded year, expected the 3 themed ones', v_units;
+  end if;
+
+  if not exists (
+    select 1
+    from rafiq.units u
+    join rafiq.subjects s on s.id = u.subject_id
+    where s.name = 'الرياضيات' and u.title = 'الوحدة 3 · الأعداد والعمليات'
+  ) then
+    raise exception 'rollback removed a themed unit that was already there';
+  end if;
+
+  raise notice 'ok: 0021_down removes only what 0021 created';
+end $$;
+SQL
+
+"${PSQL[@]}" -d rafiq -f "$ROOT/supabase/rollback/0021_down.sql"
+"${PSQL[@]}" -d rafiq -f "$WORK/rollback_check_0021.sql"
+echo "rollback/0021_down.sql: passed"
+
 # 0020 smoke: the rollback restores the demo rows and removes the ladder, and a
 # re-apply absorbs the trailing-space first-year row Staging carried.
 "${PSQL[@]}" -d rafiq -f "$ROOT/supabase/rollback/0020_down.sql"
@@ -473,4 +539,134 @@ end $$;
 SQL
 "${PSQL[@]}" -d rafiq -f "$WORK/idempotent_check_0020.sql"
 echo "migration/0020_official_levels.sql: re-applies idempotently"
+
+# 0021 sits on the 0020 ladder, so its down ran before 0020's (see above). Here it
+# re-applies on the rebuilt ladder: same counts, and a second run adds nothing.
+"${PSQL[@]}" -d rafiq -f "$ROOT/supabase/migrations/0021_units_entries.sql" >/dev/null
+
+cat > "$WORK/reapply_check_0021.sql" <<'SQL'
+do $$
+declare
+  v_year uuid;
+  v_count integer;
+  v_lesson uuid;
+begin
+  select l.year_id into v_year
+  from rafiq.units u
+  join rafiq.subjects s on s.id = u.subject_id
+  join rafiq.levels l on l.id = s.level_id
+  where u.title = 'الوحدة 3 · الأعداد والعمليات'
+  limit 1;
+
+  if not exists (
+    select 1 from information_schema.columns
+    where table_schema = 'rafiq' and table_name = 'units' and column_name = 'entry'
+  ) then
+    raise exception 're-applied 0021 left units.entry missing';
+  end if;
+
+  select count(*) into v_count
+  from rafiq.subjects s join rafiq.levels l on l.id = s.level_id
+  where l.year_id = v_year;
+  if v_count <> 53 then
+    raise exception 're-applied 0021 gives % subjects, expected 53', v_count;
+  end if;
+
+  select count(*) into v_count
+  from rafiq.units u
+  join rafiq.subjects s on s.id = u.subject_id
+  join rafiq.levels l on l.id = s.level_id
+  where l.year_id = v_year;
+  if v_count <> 462 then
+    raise exception 're-applied 0021 gives % unit rows, expected 462', v_count;
+  end if;
+
+  select l.id into v_lesson from rafiq.lessons l where l.slug = 'rafiq-fatiha-n1-s1';
+  if v_lesson is null then
+    raise exception 're-applied 0021 did not restore the demo lesson';
+  end if;
+
+  if not exists (
+    select 1
+    from rafiq.lessons l
+    join rafiq.units u on u.id = l.unit_id
+    join rafiq.subjects s on s.id = u.subject_id
+    join rafiq.levels lv on lv.id = s.level_id
+    where l.id = v_lesson
+      and l.status = 'published'
+      and u.title = 'الوحدة 1'
+      and u.entry = 'التزكية'
+      and s.name = 'التربية الإسلامية'
+      and lv.name = 'السنة الأولى ابتدائي (التحضيري)'
+  ) then
+    raise exception 'the restored demo lesson is not under السنة الأولى · التربية الإسلامية · الوحدة 1 (التزكية)';
+  end if;
+
+  if not exists (select 1 from rafiq.published_lessons where id = v_lesson) then
+    raise exception 'the restored demo lesson is invisible in published_lessons';
+  end if;
+
+  if (select count(*) from rafiq.questions where lesson_id = v_lesson and status = 'approved') <> 5 then
+    raise exception 'the restored demo lesson does not carry its five approved questions';
+  end if;
+
+  if has_table_privilege('anon', 'rafiq.curriculum_seed_log', 'select') then
+    raise exception 'the seed log is readable by anon';
+  end if;
+
+  raise notice 'ok: 0021 re-applies with the same ladder and demo lesson';
+end $$;
+SQL
+"${PSQL[@]}" -d rafiq -f "$WORK/reapply_check_0021.sql"
+
+"${PSQL[@]}" -d rafiq -f "$ROOT/supabase/migrations/0021_units_entries.sql" >/dev/null
+
+cat > "$WORK/idempotent_check_0021.sql" <<'SQL'
+do $$
+declare
+  v_year uuid;
+  v_count integer;
+begin
+  select l.year_id into v_year
+  from rafiq.units u
+  join rafiq.subjects s on s.id = u.subject_id
+  join rafiq.levels l on l.id = s.level_id
+  where u.title = 'الوحدة 3 · الأعداد والعمليات'
+  limit 1;
+
+  select count(*) into v_count
+  from rafiq.subjects s join rafiq.levels l on l.id = s.level_id
+  where l.year_id = v_year;
+  if v_count <> 53 then
+    raise exception 'second 0021 run gives % subjects, expected 53', v_count;
+  end if;
+
+  select count(*) into v_count
+  from rafiq.units u
+  join rafiq.subjects s on s.id = u.subject_id
+  join rafiq.levels l on l.id = s.level_id
+  where l.year_id = v_year;
+  if v_count <> 462 then
+    raise exception 'second 0021 run gives % unit rows, expected 462', v_count;
+  end if;
+
+  if exists (
+    select 1
+    from rafiq.units u
+    join rafiq.subjects s on s.id = u.subject_id
+    group by s.id, u.title, u.entry
+    having count(*) > 1
+  ) then
+    raise exception 'second 0021 run duplicated a unit row';
+  end if;
+
+  if (select count(*) from rafiq.lessons where slug = 'rafiq-fatiha-n1-s1') <> 1 then
+    raise exception 'second 0021 run duplicated the demo lesson';
+  end if;
+
+  raise notice 'ok: a second 0021 run adds nothing';
+end $$;
+SQL
+"${PSQL[@]}" -d rafiq -f "$WORK/idempotent_check_0021.sql"
+echo "migration/0021_units_entries.sql: re-applies idempotently"
 
