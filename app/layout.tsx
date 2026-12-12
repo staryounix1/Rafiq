@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Readex_Pro, Tajawal } from "next/font/google";
+import { Amiri_Quran, Readex_Pro, Tajawal } from "next/font/google";
 import { ContentProvider } from "@/lib/content/provider";
 import { AppConfigProvider } from "@/lib/app-config";
 import { AuthProvider } from "@/lib/auth/session";
@@ -19,6 +19,13 @@ const tajawal = Tajawal({
   subsets: ["arabic", "latin"],
   weight: ["300", "400", "500", "700", "800"],
   variable: "--font-tajawal",
+  display: "swap",
+});
+
+const quran = Amiri_Quran({
+  subsets: ["arabic"],
+  weight: "400",
+  variable: "--font-quran",
   display: "swap",
 });
 
@@ -42,7 +49,7 @@ export default function RootLayout({
       lang="ar"
       dir="rtl"
       data-scroll-behavior="smooth"
-      className={`${readex.variable} ${tajawal.variable}`}
+      className={`${readex.variable} ${tajawal.variable} ${quran.variable}`}
     >
       <body>
         <AuthProvider>

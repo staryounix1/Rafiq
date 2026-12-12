@@ -8,6 +8,7 @@ import { TopBar } from "@/components/top-bar";
 import { EmptyState, LoadingCard, Progress, Screen, Skeleton, cn, toneStyles } from "@/components/ui";
 import { supabase } from "@/lib/supabase";
 import type { Tone } from "@/lib/data";
+import { isJuniorLevel, juniorSessions, juniorSubjectStyle } from "@/lib/junior-theme";
 
 type CatalogLesson = {
   id: string;
@@ -246,11 +247,17 @@ export function StudentCatalogScreen() {
       ? `${catalog.level.name} · ${count(subjects.length, "مادة", "مواد")} · ${count(lessonCount, "درس", "دروس")}`
       : "لم يُحدَّد مستواك بعد";
   const visible = active ? subjects.filter((subject) => subject.id === active) : subjects;
+  const junior = isJuniorLevel(catalog?.level);
 
   return (
-    <Screen>
-      <TopBar title="دروسي" sub={sub} />
-      <main className="flex-1 px-5 pb-8 pt-4 sm:px-6">
+    <Screen className={junior ? "bg-[#FFF7EE]" : undefined}>
+      {junior ? <JuniorHeader level={catalog?.level ?? null} /> : <TopBar title="دروسي" sub={sub} />}
+      <main
+        className={cn(
+          "flex-1 sm:px-6",
+          junior ? "relative z-10 -mt-10 px-4 pb-28" : "px-5 pb-8 pt-4",
+        )}
+      >
         {loading ? (
           <CatalogSkeleton />
         ) : error ? (
@@ -281,28 +288,36 @@ export function StudentCatalogScreen() {
           />
         ) : (
           <>
-            <div
-              role="group"
-              aria-label="فلترة المواد"
-              className="-mx-5 flex gap-2 overflow-x-auto px-5 pb-1 sm:-mx-6 sm:px-6"
-            >
-              <Pill active={!active} onClick={() => setActive(null)}>
-                كل المواد
-              </Pill>
-              {subjects.map((subject) => (
-                <Pill
-                  key={subject.id}
-                  active={active === subject.id}
-                  onClick={() => setActive(active === subject.id ? null : subject.id)}
-                >
-                  {subject.name}
+            {junior ? (
+              <JuniorPills subjects={subjects} active={active} onPick={setActive} />
+            ) : (
+              <div
+                role="group"
+                aria-label="فلترة المواد"
+                className="-mx-5 flex gap-2 overflow-x-auto px-5 pb-1 sm:-mx-6 sm:px-6"
+              >
+                <Pill active={!active} onClick={() => setActive(null)}>
+                  كل المواد
                 </Pill>
-              ))}
-            </div>
-            <div className="mt-3 space-y-3">
-              {visible.map((subject) => (
-                <SubjectBlock key={subject.id} subject={subject} />
-              ))}
+                {subjects.map((subject) => (
+                  <Pill
+                    key={subject.id}
+                    active={active === subject.id}
+                    onClick={() => setActive(active === subject.id ? null : subject.id)}
+                  >
+                    {subject.name}
+                  </Pill>
+                ))}
+              </div>
+            )}
+            <div className={junior ? "mt-3 space-y-4" : "mt-3 space-y-3"}>
+              {visible.map((subject) =>
+                junior ? (
+                  <JuniorSubjectCard key={subject.id} subject={subject} />
+                ) : (
+                  <SubjectBlock key={subject.id} subject={subject} />
+                ),
+              )}
             </div>
           </>
         )}
@@ -435,6 +450,212 @@ function CatalogSkeleton() {
       </div>
       <LoadingCard lines={3} />
       <LoadingCard lines={2} />
+    </div>
+  );
+}
+
+// ---------- Junior theme (البراعم): preschool + first three primary years ----------
+
+export function JuniorHeader({ level }: { level: { name: string } | null }) {
+  return (
+    <header className="relative overflow-hidden rounded-b-[34px] bg-gradient-to-b from-[#F37B52] via-[#F2895F] to-[#F6A47D] px-5 pb-16 pt-6 text-white">
+      <span aria-hidden className="pointer-events-none absolute -left-10 top-4 h-24 w-24 rounded-full bg-white/10" />
+      <span aria-hidden className="pointer-events-none absolute -right-6 bottom-3 h-28 w-28 rounded-full bg-white/10" />
+      <span aria-hidden className="absolute left-8 top-16 text-[10px] text-white/70">✦</span>
+      <span aria-hidden className="absolute right-10 top-10 text-[11px] text-white/60">✦</span>
+      <div className="relative flex items-center gap-3">
+        <span className="relative flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#FFF0DF] text-[#C2703F] ring-2 ring-white/70">
+          <Icon name="user" size={24} />
+          <span className="absolute -bottom-1 -right-1 flex h-5 w-5 items-center justify-center rounded-full bg-[#F7B733] text-white">
+            <Icon name="star" size={11} />
+          </span>
+        </span>
+        <h1 className="flex-1 text-center font-display text-[22px] font-bold leading-7">دروسي</h1>
+        <span aria-hidden className="h-12 w-12 shrink-0" />
+      </div>
+      <div className="relative mt-2 flex justify-center">
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-white px-3.5 py-1.5 text-[12px] font-bold text-[#B4532F] shadow-sm">
+          <Icon name="book-open" size={14} className="text-[#1F7A4A]" />
+          {level?.name ?? "مستواك"}
+        </span>
+      </div>
+    </header>
+  );
+}
+
+export function JuniorPills({
+  subjects,
+  active,
+  onPick,
+}: {
+  subjects: CatalogSubject[];
+  active: string | null;
+  onPick: (id: string | null) => void;
+}) {
+  return (
+    <div
+      role="group"
+      aria-label="فلترة المواد"
+      className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 pt-1"
+    >
+      {subjects.map((subject) => {
+        const on = active === subject.id;
+        const style = juniorSubjectStyle(subject.name, subject.icon);
+        return (
+          <button
+            key={subject.id}
+            type="button"
+            aria-pressed={on}
+            onClick={() => onPick(on ? null : subject.id)}
+            className={cn(
+              "flex min-h-[80px] w-[86px] shrink-0 flex-col items-center justify-center gap-1.5 rounded-[20px] border px-1.5 py-2 text-center transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2F9E63]",
+              on
+                ? "border-[#2F9E63] bg-[#23814F] text-white shadow-md"
+                : "border-[#F3E2CF] bg-white text-[#4A3728] shadow-sm",
+            )}
+          >
+            <span
+              className="flex h-9 w-9 items-center justify-center rounded-full"
+              style={on ? { background: "rgba(255,255,255,0.18)", color: "#fff" } : { background: style.soft, color: style.accent }}
+            >
+              <Icon name={style.icon} size={17} />
+            </span>
+            <span className="text-[10.5px] font-bold leading-4">{subject.name}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+export function JuniorSubjectCard({ subject }: { subject: CatalogSubject }) {
+  const style = juniorSubjectStyle(subject.name, subject.icon);
+  let blocked = false;
+
+  return (
+    <section
+      aria-label={subject.name}
+      className="rounded-[26px] border border-[#F3E2CF] bg-[#FFFBF4] p-3 shadow-[0_16px_40px_-34px_rgba(160,86,46,0.6)]"
+    >
+      <header className="flex items-center gap-2 px-1">
+        <span
+          className="flex h-9 w-9 items-center justify-center rounded-xl"
+          style={{ background: style.soft, color: style.accent }}
+        >
+          <Icon name={style.icon} size={18} />
+        </span>
+        <h2 className="font-display text-[15px] font-bold text-[#3A2A1F]">{subject.name}</h2>
+        <span className="ms-auto text-[10.5px] font-bold text-[#7A6350]">
+          {count(subject.lessons.length, "درس", "دروس")}
+        </span>
+      </header>
+
+      <div className="mt-2.5 space-y-3">
+        {subject.unitGroups.map((group, groupIndex) => (
+          <section
+            key={`${group.title}-${groupIndex}`}
+            className="rounded-[22px] bg-gradient-to-b from-[#FFF2E0] to-[#FFF9F0] p-3"
+          >
+            <div className="flex items-center justify-center gap-2 text-[#B4532F]">
+              <Icon name="book-open" size={16} />
+              <h3 className="font-display text-[16px] font-bold">{group.title}</h3>
+            </div>
+            <div className="mt-2 space-y-2.5">
+              {group.entries.map((entry, entryIndex) => (
+                <div key={`${entry.entry ?? "main"}-${entryIndex}`} className="space-y-2.5">
+                  {entry.entry ? (
+                    <p className="mx-auto w-fit max-w-full rounded-full bg-[#E4F4EA] px-3 py-1 text-center text-[11px] font-bold text-[#23744A]">
+                      مدخل {entry.entry}
+                      {entry.summary ? `: ${entry.summary}` : ""}
+                    </p>
+                  ) : null}
+                  {entry.lessons.map((lesson, lessonIndex) => {
+                    const pct = lessonProgress(lesson);
+                    const locked = blocked && pct === 0;
+                    if (pct < 100) blocked = true;
+                    return (
+                      <JuniorLessonCard
+                        key={lesson.id}
+                        lesson={lesson}
+                        number={lessonIndex + 1}
+                        locked={locked}
+                      />
+                    );
+                  })}
+                </div>
+              ))}
+            </div>
+          </section>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function JuniorLessonCard({
+  lesson,
+  number,
+  locked,
+}: {
+  lesson: CatalogLesson;
+  number: number;
+  locked: boolean;
+}) {
+  const pct = lessonProgress(lesson);
+  const sessions = juniorSessions(pct, lesson.stage === "completed");
+
+  if (locked) {
+    return (
+      <div className="rounded-[22px] border border-[#E8E0D6] bg-[#F4F0EA] p-3.5 text-center">
+        <p className="text-[11px] font-bold text-[#6B5E52]">الدرس {number}</p>
+        <h4 className="mt-0.5 font-display text-[17px] font-bold text-[#6B5E52]">{lesson.title}</h4>
+        <p className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-white/70 px-3 py-1 text-[11px] font-bold text-[#6B5E52]">
+          <Icon name="lock" size={13} />
+          أكمل الدرس السابق لفتح هذا الدرس
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="rounded-[22px] border border-[#E7F0DF] bg-gradient-to-b from-white to-[#F6FBF0] p-3.5 shadow-sm">
+      <div className="flex items-center gap-2">
+        <div className="min-w-0 flex-1">
+          <p className="text-[11px] font-bold text-[#8A6A4F]">الدرس {number}</p>
+          <h4 className="mt-0.5 font-display text-[18px] font-bold text-[#26372C]">{lesson.title}</h4>
+        </div>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src="/generated/junior-mushaf.jpg"
+          alt=""
+          width={64}
+          height={64}
+          className="h-16 w-16 shrink-0 rounded-xl object-cover"
+        />
+      </div>
+      <div className="mt-2.5 space-y-1.5">
+        <JuniorSessionBar label="الحصة 1: استماع وفهم" value={sessions.listen} />
+        <JuniorSessionBar label="الحصة 2: حفظ واستظهار" value={sessions.memorize} />
+      </div>
+      <Link
+        href={lessonLink(lesson)}
+        className="mt-3 flex min-h-[48px] items-center justify-center gap-1.5 rounded-full bg-[#23814F] text-[13.5px] font-bold text-white shadow-sm transition hover:bg-[#288a56] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2F9E63]"
+      >
+        تابع التعلم
+        <Icon name="chevron-left" size={16} />
+      </Link>
+    </div>
+  );
+}
+
+function JuniorSessionBar({ label, value }: { label: string; value: number }) {
+  return (
+    <div className="flex items-center gap-2">
+      <span className="w-[112px] shrink-0 text-[10.5px] font-bold text-[#5C4A3B]">{label}</span>
+      <span className="h-2 flex-1 overflow-hidden rounded-full bg-[#EFE9DF]">
+        <span className="block h-full rounded-full bg-[#23814F]" style={{ width: `${value}%` }} />
+      </span>
+      <span className="w-8 shrink-0 text-end text-[10.5px] font-bold text-[#1F7A4A]">{value}%</span>
     </div>
   );
 }

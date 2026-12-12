@@ -59,3 +59,19 @@ export const demoLesson: LessonRecord = {
 };
 
 export const demoQuestions: Question[] = buildQuestions();
+
+// Junior player: the surah as seven āyāt, with the basmala counted as the
+// first, the way the lesson sheet numbers them.
+export const demoQuran = {
+  surah: demoLesson.title,
+  session: "الحصة 2: التحفيظ التفاعلي",
+  ayat: [
+    "بِسْمِ اللَّهِ الرَّحْمَنِ الرَّحِيمِ",
+    "الْحَمْدُ لِلَّهِ رَبِّ الْعَالَمِينَ",
+    "الرَّحْمَنِ الرَّحِيمِ",
+    "مَالِكِ يَوْمِ الدِّينِ",
+    "إِيَّاكَ نَعْبُدُ وَإِيَّاكَ نَسْتَعِينُ",
+    "اهْدِنَا الصِّرَاطَ الْمُسْتَقِيمَ",
+    "صِرَاطَ الَّذِينَ أَنْعَمْتَ عَلَيْهِمْ غَيْرِ الْمَغْضُوبِ عَلَيْهِمْ وَلَا الضَّالِّينَ",
+  ],
+};
