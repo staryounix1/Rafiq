@@ -1,0 +1,120 @@
+{
+  "lesson_id": "rafiq-fatiha-n1-s1",
+  "generated_at": "2026-12-11T21:00:45+00:00",
+  "gate": "validate_lesson.py",
+  "total_checks": 402,
+  "phases": [
+    {
+      "n": 1,
+      "name": "تحليل المرجع والمنهاج",
+      "lead_skill": "rafiq-moroccan-curriculum",
+      "consulted": [],
+      "artifact": "analysis.json",
+      "checks_this_phase": 155,
+      "failed_this_phase": 0,
+      "checks_cumulative": 155,
+      "failed_cumulative": 0,
+      "status": "pass",
+      "issues": []
+    },
+    {
+      "n": 2,
+      "name": "استخراج الأهداف والتعلمات",
+      "lead_skill": "rafiq-moroccan-curriculum",
+      "consulted": [
+        "rafiq-expert-pedagogue"
+      ],
+      "artifact": "objectives.json",
+      "checks_this_phase": 33,
+      "failed_this_phase": 0,
+      "checks_cumulative": 188,
+      "failed_cumulative": 0,
+      "status": "pass",
+      "issues": []
+    },
+    {
+      "n": 3,
+      "name": "تصميم المنهجية التعليمية",
+      "lead_skill": "rafiq-expert-pedagogue",
+      "consulted": [
+        "rafiq-learning-science",
+        "rafiq-differentiated-learning"
+      ],
+      "artifact": "design.json",
+      "checks_this_phase": 30,
+      "failed_this_phase": 0,
+      "checks_cumulative": 218,
+      "failed_cumulative": 0,
+      "status": "pass",
+      "issues": []
+    },
+    {
+      "n": 4,
+      "name": "إنتاج الشرح والأنشطة والوسائل",
+      "lead_skill": "rafiq-instructional-designer",
+      "consulted": [
+        "rafiq-arabic-literacy",
+        "rafiq-storytelling",
+        "rafiq-adaptive-tutor",
+        "rafiq-differentiated-learning"
+      ],
+      "artifact": "content.json",
+      "checks_this_phase": 77,
+      "failed_this_phase": 0,
+      "checks_cumulative": 295,
+      "failed_cumulative": 0,
+      "status": "pass",
+      "issues": []
+    },
+    {
+      "n": 5,
+      "name": "إعداد التقييم والتدريبات",
+      "lead_skill": "rafiq-assessment",
+      "consulted": [
+        "rafiq-adaptive-tutor"
+      ],
+      "artifact": "assessment.json",
+      "checks_this_phase": 68,
+      "failed_this_phase": 0,
+      "checks_cumulative": 363,
+      "failed_cumulative": 0,
+      "status": "pass",
+      "issues": []
+    },
+    {
+      "n": 6,
+      "name": "مراجعة الجودة والدقة",
+      "lead_skill": "rafiq-quality-auditor",
+      "consulted": [
+        "rafiq-arabic-literacy",
+        "rafiq-assessment",
+        "rafiq-educational-research"
+      ],
+      "artifact": "audit.json",
+      "checks_this_phase": 33,
+      "failed_this_phase": 0,
+      "checks_cumulative": 396,
+      "failed_cumulative": 0,
+      "status": "pass",
+      "issues": []
+    },
+    {
+      "n": 7,
+      "name": "معالجة الملاحظات وإصدار النسخة النهائية",
+      "lead_skill": "rafiq-orchestrator",
+      "consulted": [],
+      "artifact": "README.md",
+      "checks_this_phase": 6,
+      "failed_this_phase": 0,
+      "checks_cumulative": 402,
+      "failed_cumulative": 0,
+      "status": "pass",
+      "issues": []
+    }
+  ],
+  "verdict": "pass",
+  "limits": [
+    "الفحص آلي؛ لا يغني عن مراجعة بشرية مسجّلة في audit.json.",
+    "المراحل 1–7 تفحص ملفات الدرس، لا جودة تدريس فعلي في قسم."
+  ]
+}

@@ -1,0 +1,205 @@
+{
+  "lesson_id": "rafiq-ar-n1-p5-s1-s1",
+  "matrix": {
+    "O1": {
+      "element": "E1",
+      "stages": [
+        "S1",
+        "S2"
+      ],
+      "activities": [
+        "A1",
+        "A2"
+      ],
+      "questions": [
+        "Q1",
+        "Q2"
+      ],
+      "items": [
+        "T1",
+        "T2"
+      ]
+    },
+    "O2": {
+      "element": "E2",
+      "stages": [
+        "S3"
+      ],
+      "activities": [
+        "A3",
+        "A4"
+      ],
+      "questions": [
+        "Q3",
+        "Q4"
+      ],
+      "items": [
+        "T3",
+        "T4"
+      ]
+    },
+    "O3": {
+      "element": "E5",
+      "stages": [
+        "S4"
+      ],
+      "activities": [
+        "A5",
+        "A6"
+      ],
+      "questions": [
+        "Q5",
+        "Q6"
+      ],
+      "items": [
+        "T5",
+        "T6"
+      ]
+    },
+    "O4": {
+      "element": "E4",
+      "stages": [
+        "S5"
+      ],
+      "activities": [
+        "A7",
+        "A8"
+      ],
+      "questions": [
+        "Q7",
+        "Q8"
+      ],
+      "items": [
+        "T7",
+        "T8"
+      ]
+    },
+    "O5": {
+      "element": "E4",
+      "stages": [
+        "S6"
+      ],
+      "activities": [
+        "A9",
+        "A10"
+      ],
+      "questions": [
+        "Q9",
+        "Q10"
+      ],
+      "items": [
+        "T9",
+        "T10"
+      ]
+    },
+    "O6": {
+      "element": "E8",
+      "stages": [
+        "S7",
+        "S8"
+      ],
+      "activities": [
+        "A11",
+        "A12"
+      ],
+      "questions": [
+        "Q11",
+        "Q12"
+      ],
+      "items": [
+        "T11",
+        "T12"
+      ]
+    }
+  },
+  "provenance": {
+    "source": 8,
+    "inference": 1,
+    "proposal": 1,
+    "unverified": 0
+  },
+  "findings_routed": [
+    {
+      "id": "F1",
+      "artifact": "content.json",
+      "field": "activities[4].hints[2]",
+      "owner": "rafiq-instructional-designer",
+      "phase": 4,
+      "status": "fixed"
+    },
+    {
+      "id": "F2",
+      "artifact": "content.json",
+      "field": "activities[11].hints[0], explanation[6].script_ar, language_notes[0].rule",
+      "owner": "rafiq-arabic-literacy",
+      "phase": 4,
+      "status": "fixed"
+    },
+    {
+      "id": "F3",
+      "artifact": "assessment.json",
+      "field": "specification_table[0], specification_table[1]",
+      "owner": "rafiq-assessment",
+      "phase": 5,
+      "status": "fixed"
+    },
+    {
+      "id": "F4",
+      "artifact": "design.json",
+      "field": "stages[1].minutes",
+      "owner": "rafiq-expert-pedagogue",
+      "phase": 3,
+      "status": "fixed"
+    },
+    {
+      "id": "F5",
+      "artifact": "design.json",
+      "field": "cognitive_load",
+      "owner": "rafiq-learning-science",
+      "phase": 3,
+      "status": "fixed"
+    },
+    {
+      "id": "F6",
+      "artifact": "design.json",
+      "field": "stages[3].teacher_moves",
+      "owner": "rafiq-expert-pedagogue",
+      "phase": 3,
+      "status": "fixed"
+    },
+    {
+      "id": "F7",
+      "artifact": "analysis.json",
+      "field": "reference.files[0]",
+      "owner": "rafiq-moroccan-curriculum",
+      "phase": 1,
+      "status": "wontfix"
+    },
+    {
+      "id": "F8",
+      "artifact": "analysis.json",
+      "field": "curriculum_map.duration_minutes",
+      "owner": "rafiq-moroccan-curriculum",
+      "phase": 1,
+      "status": "fixed"
+    },
+    {
+      "id": "F9",
+      "artifact": "content.json",
+      "field": "story",
+      "owner": "rafiq-storytelling",
+      "phase": 4,
+      "status": "fixed"
+    },
+    {
+      "id": "F10",
+      "artifact": "audit.json",
+      "field": "score",
+      "owner": "rafiq-quality-auditor",
+      "phase": 6,
+      "status": "fixed"
+    }
+  ],
+  "checks": 146,
+  "failed": 0
+}
