@@ -6,7 +6,19 @@ import { labelOf, useOptions } from "@/lib/admin/use-options";
 
 export default function LevelsPage() {
   const years = useOptions("academic_years");
+  const cycles = useOptions("cycles", "id,stage,name", "sort");
   const [yearFilter, setYearFilter] = useState("");
+
+  // The stage is what 0014 derives the cycle from, so it must be a cycle's own
+  // stage: a level saved as "ثانوي" leaves cycle_id null and drops out of the
+  // parent's ordered list. Read them from rafiq.cycles, with the seeded stages
+  // as the fallback until that query returns.
+  const cycleStages = cycles.rows
+    .map((c) => String(c.stage ?? ""))
+    .filter((stage, index, all) => stage.length > 0 && all.indexOf(stage) === index);
+  const stageOptions = (cycleStages.length > 0 ? cycleStages : ["ابتدائي", "إعدادي", "ثانوي تأهيلي"]).map(
+    (stage) => ({ value: stage, label: stage }),
+  );
 
   return (
     <ResourcePage
@@ -38,18 +50,14 @@ export default function LevelsPage() {
           required: true,
           options: years.rows.map((y) => ({ value: y.id, label: y.name ?? "" })),
         },
-        { name: "name", label: "اسم المستوى", type: "text", required: true, placeholder: "الثالث ابتدائي" },
+        { name: "name", label: "اسم المستوى", type: "text", required: true, placeholder: "السنة الثالثة ابتدائي" },
         {
           name: "stage",
           label: "الطور",
           type: "select",
           required: true,
           defaultValue: "ابتدائي",
-          options: [
-            { value: "ابتدائي", label: "ابتدائي" },
-            { value: "إعدادي", label: "إعدادي" },
-            { value: "ثانوي", label: "ثانوي" },
-          ],
+          options: stageOptions,
         },
         { name: "sort", label: "الترتيب", type: "number" },
         { name: "active", label: "مفعّل في التطبيق", type: "switch", span: 2 },

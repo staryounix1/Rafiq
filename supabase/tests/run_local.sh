@@ -125,6 +125,9 @@ echo "p5_signup_provisioning.sql: passed"
 "${PSQL[@]}" -d rafiq -f "$ROOT/supabase/tests/p6_child_level.sql"
 echo "p6_child_level.sql: passed"
 
+"${PSQL[@]}" -d rafiq -f "$ROOT/supabase/tests/p7_official_levels.sql"
+echo "p7_official_levels.sql: passed"
+
 # Rollback smoke: 0016_down restores the 0013 + 0014 shape, and 0016 re-applies.
 cat > "$WORK/rollback_check_0016.sql" <<'SQL'
 do $$
@@ -339,4 +342,135 @@ end $$;
 SQL
 "${PSQL[@]}" -d rafiq -f "$WORK/reapply_check_0019.sql"
 echo "rollback/0019_down.sql: passed"
+
+# 0020 smoke: the rollback restores the demo rows and removes the ladder, and a
+# re-apply absorbs the trailing-space first-year row Staging carried.
+"${PSQL[@]}" -d rafiq -f "$ROOT/supabase/rollback/0020_down.sql"
+
+cat > "$WORK/rollback_check_0020.sql" <<'SQL'
+do $$
+declare
+  v_year uuid;
+  v_left integer;
+begin
+  select year_id into v_year from rafiq.levels where name = 'الثالث ابتدائي' limit 1;
+
+  if v_year is null then
+    raise exception 'rollback did not restore الثالث ابتدائي';
+  end if;
+  if not exists (
+    select 1 from rafiq.levels
+    where year_id = v_year and name = 'الرابع ابتدائي' and sort = 2
+  ) then
+    raise exception 'rollback did not restore الرابع ابتدائي and its sort';
+  end if;
+
+  select count(*) into v_left
+  from rafiq.levels
+  where name in ('السنة الثانية ابتدائي', 'السنة الأولى إعدادي', 'الجذع المشترك');
+  if v_left <> 0 then
+    raise exception 'rollback left % seeded levels behind', v_left;
+  end if;
+
+  if to_regclass('rafiq.level_seed_log') is not null then
+    raise exception 'rollback left the seed log behind';
+  end if;
+  raise notice 'ok: 0020_down restores the demo levels and drops the ladder';
+end $$;
+SQL
+"${PSQL[@]}" -d rafiq -f "$WORK/rollback_check_0020.sql"
+echo "rollback/0020_down.sql: passed"
+
+# The live row 0020 had to absorb: a hand-made first-year level with a trailing
+# space and sort 0, sitting in the year 0001 seeds.
+"${PSQL[@]}" -d rafiq -c "insert into rafiq.levels (year_id, cycle_id, name, stage, sort, active)
+  select y.id, c.id, 'مستوى الأولى ابتدائي ', c.stage, 0, true
+  from rafiq.academic_years y
+  join rafiq.cycles c on c.code = 'primary'
+  where y.name = '2025 / 2026'"
+
+"${PSQL[@]}" -d rafiq -f "$ROOT/supabase/migrations/0020_official_levels.sql" >/dev/null
+
+cat > "$WORK/reapply_check_0020.sql" <<'SQL'
+do $$
+declare
+  v_year uuid;
+  v_id uuid;
+  v_sort integer;
+  v_stage text;
+  v_count integer;
+  v_log integer;
+  v_years integer;
+begin
+  select id into v_year from rafiq.academic_years where name = '2025 / 2026';
+
+  select count(*) into v_count
+  from rafiq.levels
+  where year_id = v_year
+    and name in ('السنة الأولى ابتدائي (التحضيري)', 'السنة الثانية ابتدائي', 'السنة الثالثة ابتدائي',
+                 'السنة الرابعة ابتدائي', 'السنة الخامسة ابتدائي', 'السنة السادسة ابتدائي',
+                 'السنة الأولى إعدادي', 'السنة الثانية إعدادي', 'السنة الثالثة إعدادي',
+                 'الجذع المشترك', 'السنة الأولى باكالوريا', 'السنة الثانية باكالوريا');
+  if v_count <> 12 then
+    raise exception 're-applied 0020 left % official levels, expected 12', v_count;
+  end if;
+
+  select l.id, l.sort, l.stage into v_id, v_sort, v_stage
+  from rafiq.levels l
+  where l.year_id = v_year and l.name = 'السنة الأولى ابتدائي (التحضيري)';
+
+  if v_id is null then
+    raise exception 're-applied 0020 did not rename the trailing-space first-year row';
+  end if;
+  if v_sort <> 1 or v_stage <> 'ابتدائي' then
+    raise exception 'first-year level has sort % and stage %, expected 1 / ابتدائي', v_sort, v_stage;
+  end if;
+  if exists (
+    select 1 from rafiq.levels where year_id = v_year and trim(name) = 'مستوى الأولى ابتدائي'
+  ) then
+    raise exception 'the trailing-space legacy row is still there';
+  end if;
+
+  select count(*) into v_log from rafiq.level_seed_log where migration = '0020';
+  select count(*) into v_years from rafiq.academic_years where active;
+  if v_log <> 12 * v_years then
+    raise exception 're-applied 0020 logged % rows for % active years, expected 12 each', v_log, v_years;
+  end if;
+  raise notice 'ok: 0020 re-applies and absorbs the trailing-space row';
+end $$;
+SQL
+"${PSQL[@]}" -d rafiq -f "$WORK/reapply_check_0020.sql"
+
+# A second run must add and rename nothing.
+"${PSQL[@]}" -d rafiq -f "$ROOT/supabase/migrations/0020_official_levels.sql" >/dev/null
+
+cat > "$WORK/idempotent_check_0020.sql" <<'SQL'
+do $$
+declare
+  v_count integer;
+  v_log integer;
+  v_years integer;
+begin
+  select count(*) into v_count
+  from rafiq.levels
+  where year_id = (select id from rafiq.academic_years where name = '2025 / 2026')
+    and name in ('السنة الأولى ابتدائي (التحضيري)', 'السنة الثانية ابتدائي', 'السنة الثالثة ابتدائي',
+                 'السنة الرابعة ابتدائي', 'السنة الخامسة ابتدائي', 'السنة السادسة ابتدائي',
+                 'السنة الأولى إعدادي', 'السنة الثانية إعدادي', 'السنة الثالثة إعدادي',
+                 'الجذع المشترك', 'السنة الأولى باكالوريا', 'السنة الثانية باكالوريا');
+
+  select count(*) into v_log from rafiq.level_seed_log where migration = '0020';
+  select count(*) into v_years from rafiq.academic_years where active;
+
+  if v_count <> 12 then
+    raise exception 'second 0020 run left % official levels, expected 12', v_count;
+  end if;
+  if v_log <> 12 * v_years then
+    raise exception 'second 0020 run logged % rows, expected %', v_log, 12 * v_years;
+  end if;
+  raise notice 'ok: a second 0020 run adds and renames nothing';
+end $$;
+SQL
+"${PSQL[@]}" -d rafiq -f "$WORK/idempotent_check_0020.sql"
+echo "migration/0020_official_levels.sql: re-applies idempotently"
 
