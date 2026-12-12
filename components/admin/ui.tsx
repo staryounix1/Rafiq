@@ -122,6 +122,59 @@ export function Field({
 export const inputClass =
   "block w-full rounded-md border border-line bg-white px-3 py-2.5 text-[14px] text-ink placeholder:text-outline focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/15 disabled:bg-surface-low";
 
+export type UnitSelectGroup = {
+  key: string;
+  label: string;
+  units: { id: string; label: string; path: string }[];
+};
+
+export function UnitSelect({
+  groups,
+  value,
+  onChange,
+  ariaLabel,
+  placeholder = "— اختر الوحدة —",
+  showPath = true,
+  disabled,
+  className = "",
+}: {
+  groups: UnitSelectGroup[];
+  value: string;
+  onChange: (value: string) => void;
+  ariaLabel: string;
+  placeholder?: string;
+  showPath?: boolean;
+  disabled?: boolean;
+  className?: string;
+}) {
+  const chosen = groups.flatMap((g) => g.units).find((u) => u.id === value);
+  return (
+    <div className={className}>
+      <select
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        aria-label={ariaLabel}
+        disabled={disabled}
+        className={inputClass}
+      >
+        <option value="">{placeholder}</option>
+        {groups.map((group) => (
+          <optgroup key={group.key} label={group.label}>
+            {group.units.map((unit) => (
+              <option key={unit.id} value={unit.id}>
+                {unit.label}
+              </option>
+            ))}
+          </optgroup>
+        ))}
+      </select>
+      {showPath ? (
+        <span className="mt-1 block min-h-[16px] text-[11px] leading-4 text-outline">{chosen ? chosen.path : "المسار الكامل للمستوى والمادة والوحدة يظهر هنا بعد الاختيار."}</span>
+      ) : null}
+    </div>
+  );
+}
+
 export function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label: string }) {
   return (
     <button

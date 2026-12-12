@@ -5,14 +5,17 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Icon } from "@/components/icon";
 import { supabase } from "@/lib/supabase";
-import { Btn, Confirm, EmptyState, Field, Modal, Notice, PageHead, Panel, Spinner, StatusPill, inputClass } from "@/components/admin/ui";
-import type { LessonRecord, UnitRecord, SubjectRecord, Question } from "@/lib/content/types";
+import { Btn, Confirm, EmptyState, Field, Modal, Notice, PageHead, Panel, Spinner, StatusPill, UnitSelect, inputClass } from "@/components/admin/ui";
+import type { LessonRecord, LevelRecord, UnitRecord, SubjectRecord, Question } from "@/lib/content/types";
+
+type UnitRow = UnitRecord & { entry?: string | null };
 
 export default function LessonsPage() {
   const router = useRouter();
   const [lessons, setLessons] = useState<LessonRecord[]>([]);
   const [units, setUnits] = useState<UnitRecord[]>([]);
   const [subjects, setSubjects] = useState<SubjectRecord[]>([]);
+  const [levels, setLevels] = useState<LevelRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
@@ -20,6 +23,8 @@ export default function LessonsPage() {
   const [unitFilter, setUnitFilter] = useState("");
 
   const [creating, setCreating] = useState(false);
+  const [newLevel, setNewLevel] = useState("");
+  const [newSubject, setNewSubject] = useState("");
   const [newUnit, setNewUnit] = useState("");
   const [newTitle, setNewTitle] = useState("");
   const [busy, setBusy] = useState(false);
@@ -28,17 +33,19 @@ export default function LessonsPage() {
 
   const load = useCallback(async () => {
     setLoading(true);
-    const [l, u, s] = await Promise.all([
+    const [l, u, s, lv] = await Promise.all([
       supabase.from("lessons").select("*").order("updated_at", { ascending: false }),
       supabase.from("units").select("*").order("sort"),
       supabase.from("subjects").select("*").order("sort"),
+      supabase.from("levels").select("*").order("sort"),
     ]);
-    const err = l.error || u.error || s.error;
+    const err = l.error || u.error || s.error || lv.error;
     if (err) setError(err.message);
     else {
       setLessons((l.data ?? []) as LessonRecord[]);
       setUnits((u.data ?? []) as UnitRecord[]);
       setSubjects((s.data ?? []) as SubjectRecord[]);
+      setLevels((lv.data ?? []) as LevelRecord[]);
       setError(null);
     }
     setLoading(false);
@@ -54,15 +61,119 @@ export default function LessonsPage() {
     return () => clearTimeout(t);
   }, [flash]);
 
-  const unitName = useCallback(
+  const unitPath = useCallback(
     (unitId: string) => {
-      const unit = units.find((u) => u.id === unitId);
+      const unit = units.find((u) => u.id === unitId) as UnitRow | undefined;
       if (!unit) return "—";
       const subject = subjects.find((s) => s.id === unit.subject_id);
-      return `${unit.title}${subject ? ` · ${subject.name}` : ""}`;
+      const level = subject ? levels.find((l) => l.id === subject.level_id) : undefined;
+      const entry = unit.entry ? ` (${unit.entry})` : "";
+      return `${level ? `المستوى ${level.sort}` : "بلا مستوى"}${subject ? ` · ${subject.name}` : ""} · ${unit.title}${entry}`;
     },
-    [units, subjects],
+    [units, subjects, levels],
   );
+
+  const unitGroups = useMemo(() => {
+    const levelById = new Map(levels.map((l) => [l.id, l]));
+    const subjectById = new Map(subjects.map((s) => [s.id, s]));
+    const groups = new Map<
+      string,
+      {
+        key: string;
+        label: string;
+        levelSort: number;
+        units: { id: string; label: string; path: string; subjectSort: number; unitSort: number }[];
+      }
+    >();
+    for (const unit of units as UnitRow[]) {
+      const subject = subjectById.get(unit.subject_id);
+      const level = subject ? levelById.get(subject.level_id) : undefined;
+      const short = level ? `المستوى ${level.sort}` : "بلا مستوى";
+      const entry = unit.entry ? ` (${unit.entry})` : "";
+      const key = level?.id ?? "";
+      const group = groups.get(key) ?? {
+        key,
+        label: level ? `${short} — ${level.name}` : "بلا مستوى",
+        levelSort: level?.sort ?? Number.MAX_SAFE_INTEGER,
+        units: [],
+      };
+      group.units.push({
+        id: unit.id,
+        label: `${subject ? `${subject.name} · ` : ""}${unit.title}${entry}`,
+        path: `${short}${subject ? ` · ${subject.name}` : ""} · ${unit.title}${entry}`,
+        subjectSort: subject?.sort ?? Number.MAX_SAFE_INTEGER,
+        unitSort: unit.sort,
+      });
+      groups.set(key, group);
+    }
+    return [...groups.values()]
+      .sort((a, b) => a.levelSort - b.levelSort || a.label.localeCompare(b.label, "ar"))
+      .map((group) => ({
+        key: group.key,
+        label: group.label,
+        units: group.units
+          .sort((a, b) => a.subjectSort - b.subjectSort || a.unitSort - b.unitSort || a.label.localeCompare(b.label, "ar"))
+          .map(({ id, label, path }) => ({ id, label, path })),
+      }));
+  }, [units, subjects, levels]);
+
+  const pickerLevels = useMemo(
+    () => levels.filter((l) => l.active).sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name, "ar")),
+    [levels],
+  );
+
+  const pickerSubjects = useMemo(
+    () =>
+      subjects
+        .filter((s) => s.active && s.level_id === newLevel)
+        .sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name, "ar")),
+    [subjects, newLevel],
+  );
+
+  const pickerUnits = useMemo(
+    () =>
+      (units as UnitRow[])
+        .filter((u) => u.subject_id === newSubject)
+        .sort((a, b) => a.sort - b.sort || a.title.localeCompare(b.title, "ar")),
+    [units, newSubject],
+  );
+
+  function firstUnitOf(subjectId: string) {
+    return (units as UnitRow[]).filter((u) => u.subject_id === subjectId).sort((a, b) => a.sort - b.sort)[0];
+  }
+
+  function openCreate() {
+    setError(null);
+    setNewTitle("");
+    const level = pickerLevels.find((l) => l.stage === "ابتدائي") ?? pickerLevels[0];
+    const levelSubjects = level
+      ? subjects.filter((s) => s.active && s.level_id === level.id).sort((a, b) => a.sort - b.sort)
+      : [];
+    const subject = levelSubjects.find((s) => s.name === "التربية الإسلامية") ?? levelSubjects[0];
+    const subjectUnits = subject
+      ? (units as UnitRow[]).filter((u) => u.subject_id === subject.id).sort((a, b) => a.sort - b.sort)
+      : [];
+    const unit = subjectUnits.find((u) => u.title === "الوحدة 1" && u.entry === "التزكية") ?? subjectUnits[0];
+    setNewLevel(level?.id ?? "");
+    setNewSubject(subject?.id ?? "");
+    setNewUnit(unit?.id ?? "");
+    setCreating(true);
+  }
+
+  function pickLevel(levelId: string) {
+    const levelSubjects = subjects
+      .filter((s) => s.active && s.level_id === levelId)
+      .sort((a, b) => a.sort - b.sort);
+    const subject = levelSubjects.find((s) => s.name === "التربية الإسلامية") ?? levelSubjects[0];
+    setNewLevel(levelId);
+    setNewSubject(subject?.id ?? "");
+    setNewUnit(subject ? firstUnitOf(subject.id)?.id ?? "" : "");
+  }
+
+  function pickSubject(subjectId: string) {
+    setNewSubject(subjectId);
+    setNewUnit(firstUnitOf(subjectId)?.id ?? "");
+  }
 
   const filtered = useMemo(() => {
     return lessons.filter((l) => {
@@ -190,7 +301,7 @@ export default function LessonsPage() {
         title="الدروس"
         sub="المحرر الكامل: إنشاء، تعديل، نسخ، نشر، وإصدارات قابلة للاسترجاع."
         action={
-          <Btn icon="plus" onClick={() => setCreating(true)}>
+          <Btn icon="plus" onClick={openCreate}>
             درس جديد
           </Btn>
         }
@@ -231,19 +342,15 @@ export default function LessonsPage() {
               className="w-full rounded-md border border-surface-high py-2 pr-9 pl-3 text-[13px] focus:border-brand focus:outline-none"
             />
           </div>
-          <select
+          <UnitSelect
+            groups={unitGroups}
             value={unitFilter}
-            onChange={(e) => setUnitFilter(e.target.value)}
-            aria-label="تصفية حسب الوحدة"
-            className="max-w-[260px] rounded-md border border-surface-high px-2.5 py-2 text-[13px] text-muted focus:border-brand focus:outline-none"
-          >
-            <option value="">كل الوحدات</option>
-            {units.map((u) => (
-              <option key={u.id} value={u.id}>
-                {u.title}
-              </option>
-            ))}
-          </select>
+            onChange={setUnitFilter}
+            ariaLabel="تصفية حسب الوحدة"
+            placeholder="كل الوحدات"
+            showPath={false}
+            className="w-full max-w-[300px]"
+          />
           <button type="button" onClick={() => void load()} className="rounded-md p-2 text-outline hover:bg-surface-low hover:text-brand" aria-label="تحديث">
             <Icon name="refresh" className="h-4 w-4" />
           </button>
@@ -256,7 +363,7 @@ export default function LessonsPage() {
             icon="book-open"
             title="لا توجد دروس"
             desc="أنشئ درسًا جديدًا داخل وحدة، ثم اكتب شرحه وانشره."
-            action={<Btn icon="plus" onClick={() => setCreating(true)}>درس جديد</Btn>}
+            action={<Btn icon="plus" onClick={openCreate}>درس جديد</Btn>}
           />
         ) : (
           <div className="overflow-x-auto">
@@ -279,7 +386,7 @@ export default function LessonsPage() {
                         <span className="line-clamp-1 block max-w-[320px] text-[11px] text-outline">{lesson.summary || "بلا ملخص"}</span>
                       </Link>
                     </td>
-                    <td className="px-3 py-3 text-[12px] text-muted">{unitName(lesson.unit_id)}</td>
+                    <td className="px-3 py-3 text-[12px] text-muted">{unitPath(lesson.unit_id)}</td>
                     <td className="px-3 py-3">
                       <StatusPill status={lesson.status} />
                     </td>
@@ -327,22 +434,72 @@ export default function LessonsPage() {
             <Btn variant="ghost" onClick={() => setCreating(false)}>
               إلغاء
             </Btn>
-            <Btn onClick={() => void createLesson()} disabled={busy || !newUnit || !newTitle.trim()} icon="save">
+            <Btn onClick={() => void createLesson()} disabled={busy || !newLevel || !newSubject || !newUnit || !newTitle.trim()} icon="save">
               {busy ? "جارٍ الإنشاء…" : "إنشاء وفتح المحرر"}
             </Btn>
           </>
         }
       >
         <div className="space-y-3">
-          <Field label="الوحدة">
-            <select value={newUnit} onChange={(e) => setNewUnit(e.target.value)} className={inputClass}>
-              <option value="">— اختر الوحدة —</option>
-              {units.map((u) => (
-                <option key={u.id} value={u.id}>
-                  {u.title}
+          {units.length === 0 ? (
+            <Notice tone="info">
+              لا توجد وحدات بعد. أنشئ الوحدة داخل مادتها أولًا من{" "}
+              <Link href="/admin/units" className="font-bold underline">
+                صفحة الوحدات
+              </Link>
+              ، ثم عد لإنشاء الدرس.
+            </Notice>
+          ) : null}
+          <Field label="المستوى">
+            <select
+              value={newLevel}
+              onChange={(e) => pickLevel(e.target.value)}
+              className={inputClass}
+              aria-label="المستوى الدراسي"
+              disabled={!pickerLevels.length}
+            >
+              <option value="">— اختر المستوى —</option>
+              {pickerLevels.map((level) => (
+                <option key={level.id} value={level.id}>
+                  {level.name}
                 </option>
               ))}
             </select>
+          </Field>
+          <Field label="المادة">
+            <select
+              value={newSubject}
+              onChange={(e) => pickSubject(e.target.value)}
+              className={inputClass}
+              aria-label="المادة"
+              disabled={!newLevel || !pickerSubjects.length}
+            >
+              <option value="">— اختر المادة —</option>
+              {pickerSubjects.map((subject) => (
+                <option key={subject.id} value={subject.id}>
+                  {subject.name}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="الوحدة / المدخل">
+            <select
+              value={newUnit}
+              onChange={(e) => setNewUnit(e.target.value)}
+              className={inputClass}
+              aria-label="الوحدة أو المدخل"
+              disabled={!newSubject || !pickerUnits.length}
+            >
+              <option value="">— اختر الوحدة —</option>
+              {pickerUnits.map((unit) => (
+                <option key={unit.id} value={unit.id}>
+                  {unit.entry ? `${unit.title} — ${unit.entry}` : unit.title}
+                </option>
+              ))}
+            </select>
+            <span className="mt-1 block min-h-[16px] text-[11px] leading-4 text-outline">
+              {newUnit ? unitPath(newUnit) : "المسار الكامل للمستوى والمادة والوحدة يظهر هنا بعد الاختيار."}
+            </span>
           </Field>
           <Field label="عنوان الدرس">
             <input

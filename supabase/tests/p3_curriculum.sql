@@ -81,12 +81,19 @@ insert into rafiq.subjects (level_id, name, sort)
 select id, 'النشاط العلمي', 2 from rafiq.levels where name = 'الأولى ابتدائي';
 
 insert into rafiq.units (subject_id, title, sort)
-select id, 'الوحدة الأولى', 1 from rafiq.subjects where name = 'النشاط العلمي';
+select s.id, 'الوحدة الأولى', 1
+from rafiq.subjects s
+join rafiq.levels l on l.id = s.level_id
+join rafiq.academic_years y on y.id = l.year_id
+where s.name = 'النشاط العلمي' and y.name = '2027-2028';
 
 insert into rafiq.lessons (unit_id, slug, title, status)
 select u.id, 'p3-workflow', 'درس للاعتماد', 'draft'
-from rafiq.units u join rafiq.subjects s on s.id = u.subject_id
-where s.name = 'النشاط العلمي';
+from rafiq.units u
+join rafiq.subjects s on s.id = u.subject_id
+join rafiq.levels l on l.id = s.level_id
+join rafiq.academic_years y on y.id = l.year_id
+where s.name = 'النشاط العلمي' and y.name = '2027-2028';
 
 insert into rafiq.skills (subject_id, code, name)
 select s.id, 'SK-1', 'التمييز بين الأصوات'

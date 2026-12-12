@@ -46,7 +46,11 @@ returning id;
 
 -- a second, independent lesson for merge cases
 with sub as (
-  select s.id from rafiq.subjects s where s.name = 'الرياضيات'
+  select s.id
+  from rafiq.subjects s
+  join rafiq.levels l on l.id = s.level_id
+  join rafiq.academic_years y on y.id = l.year_id
+  where s.name = 'الرياضيات' and y.name = '2026'
 ), unt as (
   insert into rafiq.units (subject_id, title) select id, 'الوحدة 2' from sub returning id
 )
