@@ -1,0 +1,120 @@
+{
+  "lesson_id": "rafiq-fatiha-n1-s1",
+  "matrix": {
+    "OBJ-1": {
+      "element": "E8",
+      "stages": [
+        "S4"
+      ],
+      "activities": [
+        "ACT-1"
+      ],
+      "questions": [
+        "Q1"
+      ],
+      "items": [
+        "IT-1",
+        "IT-2"
+      ]
+    },
+    "OBJ-2": {
+      "element": "E9",
+      "stages": [
+        "S2"
+      ],
+      "activities": [
+        "ACT-2"
+      ],
+      "questions": [
+        "Q2"
+      ],
+      "items": [
+        "IT-3",
+        "IT-4"
+      ]
+    },
+    "OBJ-3": {
+      "element": "E10",
+      "stages": [
+        "S1",
+        "S3"
+      ],
+      "activities": [
+        "ACT-3"
+      ],
+      "questions": [
+        "Q3"
+      ],
+      "items": [
+        "IT-5",
+        "IT-6"
+      ]
+    },
+    "OBJ-4": {
+      "element": "E16",
+      "stages": [
+        "S5"
+      ],
+      "activities": [
+        "ACT-4"
+      ],
+      "questions": [
+        "Q4"
+      ],
+      "items": [
+        "IT-7",
+        "IT-8"
+      ]
+    }
+  },
+  "provenance": {
+    "source": 17,
+    "inference": 1,
+    "proposal": 2,
+    "unverified": 1
+  },
+  "findings_routed": [
+    {
+      "id": "F1",
+      "artifact": "analysis.json",
+      "field": "reference.files[0].note",
+      "owner": "rafiq-moroccan-curriculum",
+      "phase": 1,
+      "status": "fixed"
+    },
+    {
+      "id": "F2",
+      "artifact": "analysis.json",
+      "field": "parameters.duration_minutes.value",
+      "owner": "rafiq-moroccan-curriculum",
+      "phase": 1,
+      "status": "fixed"
+    },
+    {
+      "id": "F3",
+      "artifact": "objectives.json",
+      "field": "objectives[2].criterion",
+      "owner": "rafiq-expert-pedagogue",
+      "phase": 2,
+      "status": "fixed"
+    },
+    {
+      "id": "F4",
+      "artifact": "content.json",
+      "field": "explanation[1].script_ar",
+      "owner": "rafiq-instructional-designer",
+      "phase": 4,
+      "status": "wontfix"
+    },
+    {
+      "id": "F5",
+      "artifact": "assessment.json",
+      "field": "items",
+      "owner": "rafiq-assessment",
+      "phase": 5,
+      "status": "fixed"
+    }
+  ],
+  "checks": 86,
+  "failed": 0
+}
