@@ -50,3 +50,88 @@ export function juniorSessions(pct: number, completed: boolean) {
     memorize: completed ? 100 : pct,
   };
 }
+
+// ---------- Explorer theme (نمط الفتيان والمستكشف): primary 4, 5 and 6 ----------
+
+// Same name-based matching as the junior levels: the DB stores «السنة الرابعة
+// ابتدائي» and so on, not a code.
+const EXPLORER_LEVEL_PATTERNS: RegExp[] = [
+  /السنة الرابعة ابتدائي/,
+  /الرابعة ابتدائي/,
+  /السنة الخامسة ابتدائي/,
+  /الخامسة ابتدائي/,
+  /السنة السادسة ابتدائي/,
+  /السادسة ابتدائي/,
+];
+
+export function isExplorerLevel(level?: { name?: string | null } | null): boolean {
+  const name = (level?.name ?? "").replace(/\s+/g, " ").trim();
+  if (!name) return false;
+  // The junior theme owns preschool→3rd year; keep the two scopes exclusive.
+  if (isJuniorLevel({ name })) return false;
+  return EXPLORER_LEVEL_PATTERNS.some((pattern) => pattern.test(name));
+}
+
+export type StudentTheme = "junior" | "explorer" | "standard";
+
+export function studentTheme(level?: { name?: string | null } | null): StudentTheme {
+  if (isJuniorLevel(level)) return "junior";
+  if (isExplorerLevel(level)) return "explorer";
+  return "standard";
+}
+
+export type ExplorerSubjectStyle = {
+  icon: string;
+  accent: string;
+  soft: string;
+};
+
+// Deeper, less pastel colours than the junior set: grade 4–6 learners read the
+// same tiles as a map legend rather than a toy shelf.
+export function explorerSubjectStyle(name: string, icon?: string | null): ExplorerSubjectStyle {
+  const subject = name ?? "";
+  if (/إسلام|قرآن/.test(subject)) {
+    return { icon: icon || "book-open", accent: "#0f766e", soft: "#e3f6f2" };
+  }
+  if (/عربي|عربية|لغة/.test(subject)) {
+    return { icon: icon || "book-text", accent: "#9a5b1a", soft: "#fdf1df" };
+  }
+  if (/رياض/.test(subject)) {
+    return { icon: icon || "calculator", accent: "#0369a1", soft: "#e6f2fb" };
+  }
+  if (/علم|نشاط/.test(subject)) {
+    return { icon: icon || "flask", accent: "#15803d", soft: "#e8f6ec" };
+  }
+  if (/اجتماع|تاريخ|جغراف/.test(subject)) {
+    return { icon: icon || "compass", accent: "#9a3412", soft: "#fbede6" };
+  }
+  if (/فرنسي/.test(subject)) {
+    return { icon: icon || "languages", accent: "#3f5d66", soft: "#edf3f4" };
+  }
+  return { icon: icon || "book-open", accent: "#0e7c93", soft: "#e1f5f9" };
+}
+
+const EXPLORER_XP_STEP = 750;
+
+// XP is the learner's saved points, shown with a level and a rank derived from
+// them (no new columns): every 750 points is one explorer level.
+export function explorerXp(points: number) {
+  const xp = Math.max(0, Math.round(Number.isFinite(points) ? points : 0));
+  const level = Math.floor(xp / EXPLORER_XP_STEP) + 1;
+  const into = xp % EXPLORER_XP_STEP;
+  return {
+    xp,
+    level,
+    into,
+    toNext: EXPLORER_XP_STEP - into,
+    pct: Math.round((into / EXPLORER_XP_STEP) * 100),
+    rank: explorerRank(level),
+  };
+}
+
+export function explorerRank(level: number): string {
+  if (level >= 10) return "قائد المستكشفين";
+  if (level >= 6) return "مستكشف ذهبي";
+  if (level >= 3) return "مستكشف ماهر";
+  return "مستكشف مبتدئ";
+}

@@ -6,19 +6,32 @@ import { Wordmark } from "@/components/logo";
 import { AccountFirstName } from "@/components/platform/account-name";
 import { StudentDashboard } from "@/components/platform/student-dashboard";
 import { useStudentCatalog } from "@/components/platform/student-catalog";
+import { ExplorerHome } from "@/components/platform/student-home-explorer";
 import { JuniorHome } from "@/components/platform/student-home-junior";
 import { Avatar, Screen, SectionHead } from "@/components/ui";
 import { children, lessons } from "@/lib/data";
-import { isJuniorLevel } from "@/lib/junior-theme";
+import { studentTheme } from "@/lib/junior-theme";
 
 export default function StudentHome() {
   const child = children[0];
   const lesson = lessons[0];
   const { catalog, loading } = useStudentCatalog();
+  const theme = studentTheme(catalog?.level);
 
-  if (isJuniorLevel(catalog?.level)) {
+  if (theme === "junior") {
     return (
       <JuniorHome
+        catalog={catalog}
+        loading={loading}
+        streak={child.streak}
+        points={child.points}
+      />
+    );
+  }
+
+  if (theme === "explorer") {
+    return (
+      <ExplorerHome
         catalog={catalog}
         loading={loading}
         streak={child.streak}

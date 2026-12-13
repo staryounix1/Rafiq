@@ -213,6 +213,68 @@
   }
 }
 
+/* Explorer theme (grades 4–6). One accent family (teal → cyan), gold for
+   rewards, green for success; every colour and radius below is used through
+   these variables so screens never carry one-off hex values. */
+.theme-explorer {
+  --ex-ink: #062a33;
+  --ex-muted: #3f5d66;
+  --ex-outline: #55707a;
+  --ex-surface: #f1f9fa;
+  --ex-card: #ffffff;
+  --ex-line: #d3e7eb;
+  --ex-brand: #0f4c5c;
+  --ex-brand-2: #0e7c93;
+  --ex-brand-soft: #e1f5f9;
+  --ex-gold: #f59e0b;
+  --ex-gold-soft: #fff4de;
+  --ex-gold-ink: #6b3f04;
+  --ex-green: #087a55;
+  --ex-green-soft: #e3f8f0;
+  --ex-danger: #b3261e;
+  --ex-danger-soft: #fdeceb;
+  --ex-radius: 20px;
+  --ex-radius-lg: 28px;
+  --ex-shadow: 0 12px 30px -24px rgba(6, 42, 51, 0.55);
+  --ex-shadow-lg: 0 26px 48px -34px rgba(6, 42, 51, 0.65);
+  background-color: var(--ex-surface);
+  color: var(--ex-ink);
+}
+
+.theme-explorer .ex-card {
+  border-radius: var(--ex-radius);
+  border: 1px solid var(--ex-line);
+  background-color: var(--ex-card);
+  box-shadow: var(--ex-shadow);
+}
+
+.ex-gradient {
+  background-image: linear-gradient(135deg, var(--ex-brand) 0%, var(--ex-brand-2) 100%);
+}
+
+.ex-glow {
+  background-image: radial-gradient(circle at 50% 50%, rgba(14, 124, 147, 0.28), transparent 70%);
+}
+
+@keyframes ex-float {
+  0%,
+  100% {
+    transform: translateY(0) rotate(-2deg);
+  }
+  50% {
+    transform: translateY(-6px) rotate(2deg);
+  }
+}
+
+@keyframes ex-sheen {
+  from {
+    transform: translateX(-30%);
+  }
+  to {
+    transform: translateX(30%);
+  }
+}
+
 @media print {
   * {
     -webkit-print-color-adjust: exact;

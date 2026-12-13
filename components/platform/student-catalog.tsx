@@ -8,7 +8,12 @@ import { TopBar } from "@/components/top-bar";
 import { EmptyState, LoadingCard, Progress, Screen, Skeleton, cn, toneStyles } from "@/components/ui";
 import { supabase } from "@/lib/supabase";
 import type { Tone } from "@/lib/data";
-import { isJuniorLevel, juniorSessions, juniorSubjectStyle } from "@/lib/junior-theme";
+import {
+  explorerSubjectStyle,
+  juniorSessions,
+  juniorSubjectStyle,
+  studentTheme,
+} from "@/lib/junior-theme";
 
 type CatalogLesson = {
   id: string;
@@ -247,15 +252,23 @@ export function StudentCatalogScreen() {
       ? `${catalog.level.name} · ${count(subjects.length, "مادة", "مواد")} · ${count(lessonCount, "درس", "دروس")}`
       : "لم يُحدَّد مستواك بعد";
   const visible = active ? subjects.filter((subject) => subject.id === active) : subjects;
-  const junior = isJuniorLevel(catalog?.level);
+  const theme = studentTheme(catalog?.level);
+  const junior = theme === "junior";
+  const explorer = theme === "explorer";
 
   return (
-    <Screen className={junior ? "bg-[#FFF7EE]" : undefined}>
-      {junior ? <JuniorHeader level={catalog?.level ?? null} /> : <TopBar title="دروسي" sub={sub} />}
+    <Screen className={junior ? "bg-[#FFF7EE]" : explorer ? "theme-explorer" : undefined}>
+      {junior ? (
+        <JuniorHeader level={catalog?.level ?? null} />
+      ) : explorer ? (
+        <ExplorerHeader level={catalog?.level ?? null} subjects={subjects} />
+      ) : (
+        <TopBar title="دروسي" sub={sub} />
+      )}
       <main
         className={cn(
           "flex-1 sm:px-6",
-          junior ? "relative z-10 -mt-10 px-4 pb-28" : "px-5 pb-8 pt-4",
+          junior || explorer ? "relative z-10 -mt-12 px-4 pb-28" : "px-5 pb-8 pt-4",
         )}
       >
         {loading ? (
@@ -290,6 +303,8 @@ export function StudentCatalogScreen() {
           <>
             {junior ? (
               <JuniorPills subjects={subjects} active={active} onPick={setActive} />
+            ) : explorer ? (
+              <ExplorerPills subjects={subjects} active={active} onPick={setActive} />
             ) : (
               <div
                 role="group"
@@ -310,10 +325,12 @@ export function StudentCatalogScreen() {
                 ))}
               </div>
             )}
-            <div className={junior ? "mt-3 space-y-4" : "mt-3 space-y-3"}>
+            <div className={cn("mt-3", junior ? "space-y-4" : "space-y-3")}>
               {visible.map((subject) =>
                 junior ? (
                   <JuniorSubjectCard key={subject.id} subject={subject} />
+                ) : explorer ? (
+                  <ExplorerSubjectCard key={subject.id} subject={subject} />
                 ) : (
                   <SubjectBlock key={subject.id} subject={subject} />
                 ),
@@ -657,5 +674,335 @@ function JuniorSessionBar({ label, value }: { label: string; value: number }) {
       </span>
       <span className="w-8 shrink-0 text-end text-[10.5px] font-bold text-[#1F7A4A]">{value}%</span>
     </div>
+  );
+}
+
+// ---------- Explorer theme (نمط المستكشف): fourth, fifth and sixth primary years ----------
+
+export function ExplorerHeader({
+  level,
+  subjects,
+}: {
+  level: { name: string } | null;
+  subjects: CatalogSubject[];
+}) {
+  const total = subjects.reduce((sum, subject) => sum + subject.lessons.length, 0);
+  const done = subjects.reduce(
+    (sum, subject) => sum + subject.lessons.filter((lesson) => lessonProgress(lesson) === 100).length,
+    0,
+  );
+  const pct = total ? Math.round((done / total) * 100) : 0;
+
+  return (
+    <header className="ex-gradient relative overflow-hidden rounded-b-[32px] px-5 pb-16 pt-5 text-white sm:px-8">
+      <svg
+        aria-hidden
+        viewBox="0 0 340 180"
+        preserveAspectRatio="none"
+        className="pointer-events-none absolute inset-0 h-full w-full opacity-20"
+      >
+        <g fill="none" stroke="white" strokeWidth="1.4">
+          <path d="M-10 128C46 104 78 148 128 122S206 70 266 98 316 122 350 104" />
+          <path d="M-10 148C52 126 84 166 132 142S210 92 270 118 318 142 350 126" />
+          <path d="M-10 168C58 148 92 184 138 162S214 114 274 138 320 162 350 148" />
+        </g>
+      </svg>
+      <div className="relative flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-[10.5px] font-bold tracking-[0.16em] text-white/70">مغامرة المعرفة</p>
+          <h1 className="mt-1 font-display text-[26px] font-bold leading-tight">دروسي</h1>
+        </div>
+        <span className="inline-flex max-w-[58%] items-center gap-1.5 rounded-full bg-white/15 px-3 py-1.5 text-[11px] font-bold ring-1 ring-white/25">
+          <Icon name="compass" size={14} className="shrink-0" />
+          <span className="truncate">{level?.name ?? "مستواك"}</span>
+        </span>
+      </div>
+      <div className="relative mt-5 rounded-2xl bg-white/12 p-3 ring-1 ring-white/20">
+        <div className="flex items-center justify-between text-[11.5px] font-bold">
+          <span className="inline-flex items-center gap-1.5">
+            <Icon name="map" size={13} />
+            خط سير الرحلة
+          </span>
+          <span className="tabular-nums">
+            {done} / {total}
+          </span>
+        </div>
+        <div
+          className="mt-2 h-2 overflow-hidden rounded-full bg-white/20"
+          role="progressbar"
+          aria-label="دروس مكتملة"
+          aria-valuenow={pct}
+          aria-valuemin={0}
+          aria-valuemax={100}
+        >
+          <span className="block h-full rounded-full bg-[#F7C948]" style={{ width: `${pct}%` }} />
+        </div>
+      </div>
+    </header>
+  );
+}
+
+export function ExplorerPills({
+  subjects,
+  active,
+  onPick,
+}: {
+  subjects: CatalogSubject[];
+  active: string | null;
+  onPick: (id: string | null) => void;
+}) {
+  return (
+    <div
+      role="group"
+      aria-label="فلترة المواد"
+      className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 pb-1 pt-1"
+    >
+      {subjects.map((subject) => {
+        const on = active === subject.id;
+        const style = explorerSubjectStyle(subject.name, subject.icon);
+        const done = subject.lessons.filter((lesson) => lessonProgress(lesson) === 100).length;
+        return (
+          <button
+            key={subject.id}
+            type="button"
+            aria-pressed={on}
+            onClick={() => onPick(on ? null : subject.id)}
+            className={cn(
+              "flex min-h-[44px] shrink-0 items-center gap-2 rounded-full border px-3 py-2 text-[12.5px] font-bold transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--ex-brand)]",
+              on
+                ? "ex-gradient border-transparent text-white shadow-[var(--ex-shadow)]"
+                : "border-[color:var(--ex-line)] bg-white text-[color:var(--ex-ink)] hover:border-[color:var(--ex-brand-2)]",
+            )}
+          >
+            <span
+              className="flex h-6 w-6 items-center justify-center rounded-full"
+              style={
+                on
+                  ? { background: "rgba(255,255,255,0.2)", color: "#fff" }
+                  : { background: style.soft, color: style.accent }
+              }
+            >
+              <Icon name={style.icon} size={13} />
+            </span>
+            <span className="whitespace-nowrap">{subject.name}</span>
+            <span
+              className={cn(
+                "rounded-full px-1.5 py-0.5 text-[10px] tabular-nums",
+                on ? "bg-white/20 text-white" : "bg-[color:var(--ex-surface)] text-[color:var(--ex-muted)]",
+              )}
+            >
+              {done}/{subject.lessons.length}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+export function ExplorerSubjectCard({ subject }: { subject: CatalogSubject }) {
+  const style = explorerSubjectStyle(subject.name, subject.icon);
+  const total = subject.lessons.length;
+  const done = subject.lessons.filter((lesson) => lessonProgress(lesson) === 100).length;
+  const pct = total ? Math.round((done / total) * 100) : 0;
+  const complete = total > 0 && done === total;
+
+  return (
+    <article className="ex-card overflow-hidden">
+      <header className="flex items-center gap-3 px-4 pt-4">
+        <span
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl"
+          style={{ background: style.soft, color: style.accent }}
+        >
+          <Icon name={style.icon} size={21} />
+        </span>
+        <div className="min-w-0 flex-1">
+          <h2 className="truncate font-display text-[16px] font-bold leading-tight text-[color:var(--ex-ink)]">
+            {subject.name}
+          </h2>
+          <p className="mt-0.5 text-[11px] font-bold tabular-nums text-[color:var(--ex-muted)]">
+            {done} من {total} درسًا مكتملًا
+          </p>
+        </div>
+        <span
+          className="rounded-full px-2 py-1 text-[10.5px] font-bold tabular-nums"
+          style={{
+            background: complete ? "var(--ex-green-soft)" : style.soft,
+            color: complete ? "var(--ex-green)" : style.accent,
+          }}
+        >
+          {pct}%
+        </span>
+      </header>
+      <div className="mt-3 px-4">
+        <div className="h-1.5 overflow-hidden rounded-full bg-[color:var(--ex-line)]">
+          <span
+            className="block h-full rounded-full"
+            style={{ width: `${pct}%`, background: complete ? "var(--ex-green)" : style.accent }}
+          />
+        </div>
+      </div>
+      <div className="mt-3 space-y-4 px-4 pb-4">
+        {subject.unitGroups.map((group) => {
+          const groupLessons = group.entries.flatMap((entry) => entry.lessons);
+          const groupDone = groupLessons.filter((lesson) => lessonProgress(lesson) === 100).length;
+          return (
+            <section
+              key={group.title}
+              aria-label={group.title}
+              className="rounded-2xl bg-[color:var(--ex-surface)] p-3"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="inline-flex min-w-0 items-center gap-1.5 text-[12.5px] font-bold text-[color:var(--ex-brand)]">
+                  <Icon name="map" size={14} className="shrink-0" />
+                  <span className="truncate">{group.title}</span>
+                </h3>
+                <span className="shrink-0 text-[10.5px] font-bold tabular-nums text-[color:var(--ex-muted)]">
+                  {group.term ?? `${groupDone}/${groupLessons.length}`}
+                </span>
+              </div>
+              {group.entries.map((entry, index) => (
+                <div key={entry.entry ?? index} className="mt-2.5">
+                  {entry.entry ? (
+                    <p className="inline-flex flex-wrap items-center gap-1.5 rounded-full bg-white px-2.5 py-1 text-[10.5px] font-bold text-[color:var(--ex-muted)] ring-1 ring-[color:var(--ex-line)]">
+                      <Icon name="layers" size={11} />
+                      مدخل {entry.entry}
+                      {entry.summary ? <span className="text-[color:var(--ex-outline)]">· {entry.summary}</span> : null}
+                    </p>
+                  ) : null}
+                  <ol className="mt-2.5 space-y-2.5">
+                    {entry.lessons.map((lesson) => (
+                      <ExplorerLessonNode
+                        key={lesson.id}
+                        lesson={lesson}
+                        number={subject.lessons.indexOf(lesson) + 1}
+                        pct={lessonProgress(lesson)}
+                        state={
+                          lessonProgress(lesson) === 100
+                            ? "done"
+                            : subject.lessons
+                                .slice(0, subject.lessons.indexOf(lesson))
+                                .every((previous) => lessonProgress(previous) === 100)
+                              ? "current"
+                              : "locked"
+                        }
+                      />
+                    ))}
+                  </ol>
+                </div>
+              ))}
+            </section>
+          );
+        })}
+      </div>
+    </article>
+  );
+}
+
+function ExplorerLessonNode({
+  lesson,
+  number,
+  pct,
+  state,
+}: {
+  lesson: CatalogLesson;
+  number: number;
+  pct: number;
+  state: "done" | "current" | "locked";
+}) {
+  const node =
+    state === "done"
+      ? "border-2 border-[color:var(--ex-green)] bg-white text-[color:var(--ex-green)]"
+      : state === "current"
+        ? "ex-gradient text-white ring-4 ring-[color:var(--ex-brand-soft)]"
+        : "border border-[color:var(--ex-line)] bg-white text-[color:var(--ex-outline)]";
+
+  return (
+    <li className="relative flex items-start gap-2.5">
+      <span
+        aria-hidden
+        className="absolute right-[15px] top-11 h-[calc(100%-22px)] w-[2px] rounded-full bg-[color:var(--ex-line)]"
+      />
+      <span
+        className={cn(
+          "relative z-10 mt-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-full",
+          node,
+        )}
+      >
+        <Icon name={state === "done" ? "check" : state === "current" ? "play" : "lock"} size={14} />
+      </span>
+      <Link
+        href={lessonLink(lesson)}
+        aria-label={`${lesson.title} — ${state === "done" ? "مكتمل" : state === "current" ? "المهمة الحالية" : "مغلق"}`}
+        className={cn(
+          "min-w-0 flex-1 rounded-2xl border p-2.5 transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--ex-brand)]",
+          state === "current"
+            ? "border-[color:var(--ex-brand-2)] bg-white shadow-[var(--ex-shadow)]"
+            : "border-[color:var(--ex-line)] bg-white hover:border-[color:var(--ex-brand-2)]",
+          state === "locked" && "bg-[color:var(--ex-surface)]",
+        )}
+      >
+        <div className="flex items-center gap-2">
+          <div className="min-w-0 flex-1">
+            <p className="text-[10px] font-bold tabular-nums text-[color:var(--ex-outline)]">الدرس {number}</p>
+            <h4
+              className={cn(
+                "mt-0.5 truncate font-display text-[14px] font-bold",
+                state === "locked" ? "text-[color:var(--ex-muted)]" : "text-[color:var(--ex-ink)]",
+              )}
+            >
+              {lesson.title}
+            </h4>
+          </div>
+          {state === "done" ? (
+            <span className="shrink-0 rounded-full bg-[color:var(--ex-green-soft)] px-2 py-0.5 text-[10px] font-bold text-[color:var(--ex-green)]">
+              مكتمل
+            </span>
+          ) : state === "current" ? (
+            <span className="shrink-0 rounded-full bg-[color:var(--ex-gold-soft)] px-2 py-0.5 text-[10px] font-bold text-[color:var(--ex-gold-ink)]">
+              المهمة الحالية
+            </span>
+          ) : null}
+        </div>
+        {state === "locked" ? (
+          <p className="mt-1 inline-flex items-center gap-1 text-[10.5px] font-bold text-[color:var(--ex-outline)]">
+            <Icon name="lock" size={11} />
+            يُفتح بعد إكمال الدرس السابق
+          </p>
+        ) : (
+          <>
+            <div className="mt-2 flex items-center gap-2">
+              <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-[color:var(--ex-line)]">
+                <span
+                  className="block h-full rounded-full"
+                  style={{
+                    width: `${pct}%`,
+                    background: state === "done" ? "var(--ex-green)" : "var(--ex-brand-2)",
+                  }}
+                />
+              </span>
+              <span className="shrink-0 text-[10px] font-bold tabular-nums text-[color:var(--ex-muted)]">
+                {pct}%
+              </span>
+            </div>
+            <div className="mt-2 flex items-center justify-between">
+              <span className="inline-flex items-center gap-1 text-[10.5px] text-[color:var(--ex-outline)]">
+                <Icon name="clock" size={11} />
+                {lesson.duration} دقيقة
+              </span>
+              <span
+                className={cn(
+                  "inline-flex items-center gap-1 text-[11.5px] font-bold",
+                  state === "current" ? "text-[color:var(--ex-brand-2)]" : "text-[color:var(--ex-brand)]",
+                )}
+              >
+                {state === "done" ? "راجع الدرس" : "تابع التعلم"}
+                <Icon name="chevron-left" size={14} />
+              </span>
+            </div>
+          </>
+        )}
+      </Link>
+    </li>
   );
 }

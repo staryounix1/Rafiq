@@ -1,13 +1,36 @@
+"use client";
+
 import Link from "next/link";
 import { Icon } from "@/components/icon";
 import { TopBar } from "@/components/top-bar";
 import { SignOutButton } from "@/components/platform/sign-out-button";
+import { ExplorerProfile } from "@/components/platform/student-profile-explorer";
+import { useStudentCatalog } from "@/components/platform/student-catalog";
 import { Avatar, Progress, Screen, SectionHead } from "@/components/ui";
 import { children, parent, subjects } from "@/lib/data";
+import { studentTheme } from "@/lib/junior-theme";
 
 export default function StudentProfilePage() {
   const child = children[0];
   const best = [...subjects].sort((a, b) => b.progress - a.progress)[0];
+  const { catalog } = useStudentCatalog();
+
+  // Grades 4–6 get the Explorer profile with the trophy cabinet.
+  if (studentTheme(catalog?.level) === "explorer") {
+    return (
+      <ExplorerProfile
+        catalog={catalog}
+        name={child.name}
+        initial={child.initial}
+        grade={child.grade}
+        school={child.school}
+        parentName={parent.name}
+        streak={child.streak}
+        points={child.points}
+        attendance={child.attendance}
+      />
+    );
+  }
 
   return (
     <Screen>

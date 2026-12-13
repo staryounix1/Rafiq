@@ -4,8 +4,11 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useMemo, useState } from "react";
 import { Icon } from "@/components/icon";
+import { ExplorerQuiz } from "@/components/experience/explorer-quiz";
+import { useStudentCatalog } from "@/components/platform/student-catalog";
 import { Progress, Screen, toneStyles } from "@/components/ui";
 import { lessons, quizzes, subjects } from "@/lib/data";
+import { studentTheme } from "@/lib/junior-theme";
 
 export default function QuizView() {
   const params = useParams<{ id: string }>();
@@ -13,6 +16,8 @@ export default function QuizView() {
   const quiz = quizzes[id];
   const lesson = lessons.find((l) => l.id === id);
   const subject = subjects.find((s) => s.id === lesson?.subjectId);
+  const { catalog } = useStudentCatalog();
+  const theme = studentTheme(catalog?.level);
 
   const [idx, setIdx] = useState(0);
   const [selected, setSelected] = useState<number | null>(null);
@@ -25,6 +30,11 @@ export default function QuizView() {
     () => answers.reduce((acc, a, i) => acc + (quiz && a === quiz.questions[i].answer ? 1 : 0), 0),
     [answers, quiz],
   );
+
+  // Grades 4–6 get the Explorer challenge; every other level keeps this view.
+  if (theme === "explorer" && quiz) {
+    return <ExplorerQuiz quiz={quiz} back="/student/lessons" />;
+  }
 
   if (!quiz) {
     return (

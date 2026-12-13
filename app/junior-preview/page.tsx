@@ -136,6 +136,9 @@ export default function JuniorPreviewPage() {
 
   return (
     <div className="bg-[#FFF7EE]">
+      <p className="mx-auto max-w-[560px] px-4 pt-4 text-center text-[12px] font-bold text-ink/75">
+        معاينة تصميم «نمط البراعم» · بيانات تجريبية · السنة الأولى ابتدائي
+      </p>
       <JuniorHome catalog={catalog} loading={false} streak={6} points={1240} />
       <section className="mx-auto max-w-3xl px-4 pb-16">
         <JuniorHeader level={catalog.level} />
