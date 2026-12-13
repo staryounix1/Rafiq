@@ -5,10 +5,10 @@ import { useParams } from "next/navigation";
 import { useMemo, useState } from "react";
 import { Icon } from "@/components/icon";
 import { ExplorerQuiz } from "@/components/experience/explorer-quiz";
-import { useStudentCatalog } from "@/components/platform/student-catalog";
-import { Progress, Screen, toneStyles } from "@/components/ui";
+import { JuniorQuiz } from "@/components/experience/junior-quiz";
+import { useStudentTheme } from "@/components/platform/student-catalog";
+import { Progress, Screen, Skeleton, toneStyles } from "@/components/ui";
 import { lessons, quizzes, subjects } from "@/lib/data";
-import { studentTheme } from "@/lib/junior-theme";
 
 export default function QuizView() {
   const params = useParams<{ id: string }>();
@@ -16,8 +16,7 @@ export default function QuizView() {
   const quiz = quizzes[id];
   const lesson = lessons.find((l) => l.id === id);
   const subject = subjects.find((s) => s.id === lesson?.subjectId);
-  const { catalog } = useStudentCatalog();
-  const theme = studentTheme(catalog?.level);
+  const { catalog, theme, settled } = useStudentTheme();
 
   const [idx, setIdx] = useState(0);
   const [selected, setSelected] = useState<number | null>(null);
@@ -31,7 +30,26 @@ export default function QuizView() {
     [answers, quiz],
   );
 
-  // Grades 4–6 get the Explorer challenge; every other level keeps this view.
+  // Until the level answers, a neutral screen stands in: showing the standard
+  // quiz first and swapping it is exactly the flash this replaces.
+  if (!settled) {
+    return (
+      <div className="min-h-dvh bg-[#FFF7EE] px-5 pb-8 pt-6" aria-busy="true">
+        <Skeleton className="h-9 w-9 rounded-full" />
+        <Skeleton className="mt-6 h-6 w-2/3" />
+        <Skeleton className="mt-5 h-[58px] w-full rounded-[20px]" />
+        <Skeleton className="mt-2.5 h-[58px] w-full rounded-[20px]" />
+        <Skeleton className="mt-2.5 h-[58px] w-full rounded-[20px]" />
+      </div>
+    );
+  }
+
+  // Grades 4–6 get the Explorer challenge, preschool to third year the
+  // «البراعم» quiz; older levels keep this view.
+  if (theme === "junior" && quiz) {
+    return <JuniorQuiz quiz={quiz} back="/student/lessons" />;
+  }
+
   if (theme === "explorer" && quiz) {
     return <ExplorerQuiz quiz={quiz} back="/student/lessons" />;
   }

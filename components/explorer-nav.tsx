@@ -65,7 +65,7 @@ export function ExplorerNav() {
   return (
     <nav
       aria-label="تنقل المستكشف"
-      className="fixed inset-x-0 bottom-0 z-40 border-t border-[color:var(--ex-line)] bg-[rgba(6,39,48,0.88)] px-2 pt-1.5 backdrop-blur-xl"
+      className="sticky bottom-0 z-40 mt-auto border-t border-[color:var(--ex-line)] bg-[rgba(6,39,48,0.88)] px-2 pt-1.5 backdrop-blur-xl"
       style={{ paddingBottom: "max(0.5rem, env(safe-area-inset-bottom))" }}
     >
       <ul className="mx-auto flex max-w-[560px] items-stretch justify-between gap-1">

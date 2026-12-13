@@ -6,6 +6,9 @@
 
 import { useState } from "react";
 import { JuniorHome } from "@/components/platform/student-home-junior";
+import { JuniorProfile } from "@/components/platform/student-profile-junior";
+import { JuniorQuiz } from "@/components/experience/junior-quiz";
+import { quizzes } from "@/lib/data";
 import {
   JuniorHeader,
   JuniorPills,
@@ -149,6 +152,25 @@ export default function JuniorPreviewPage() {
               <JuniorSubjectCard key={subject.id} subject={subject} />
             ))}
           </div>
+        </div>
+      </section>
+      <section className="mx-auto max-w-3xl px-4 pb-16">
+        <p className="py-4 text-center text-[12px] font-bold text-ink/75">الملف الشخصي · نمط البراعم</p>
+        <div className="overflow-hidden rounded-[28px] border border-[#F3E2CF]">
+          <JuniorProfile
+            catalog={catalog}
+            name="أنوار العمراني"
+            grade={catalog.level?.name ?? ""}
+            streak={6}
+            points={1240}
+            parentName="سعاد بناني"
+          />
+        </div>
+      </section>
+      <section className="mx-auto max-w-3xl px-4 pb-16">
+        <p className="py-4 text-center text-[12px] font-bold text-ink/75">الاختبار · نمط البراعم</p>
+        <div className="overflow-hidden rounded-[28px] border border-[#F3E2CF]">
+          <JuniorQuiz quiz={quizzes[Object.keys(quizzes)[0]]} back="/junior-preview" />
         </div>
       </section>
     </div>

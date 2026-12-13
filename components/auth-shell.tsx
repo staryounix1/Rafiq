@@ -34,7 +34,10 @@ export function AuthShell({
         >
           <Icon name="arrow-right" size={19} />
         </Link>
-        <Logo />
+        <span className="flex items-center">
+          <Logo />
+          <span className="sr-only">رفيق</span>
+        </span>
         <span aria-hidden className="h-11 w-11" />
       </header>
 

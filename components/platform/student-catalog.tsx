@@ -98,42 +98,87 @@ export type NextLesson = {
   lesson: CatalogLesson;
 };
 
+// One catalog per app session: the home screen, «دروسي», the profile and the
+// lesson view read the same answer, so moving between them never re-runs the
+// RPC and never paints one level's layout while the request is out.
+let cachedCatalog: Catalog | null = null;
+let inflight: Promise<Catalog> | null = null;
+
 // One call, server-scoped: rafiq.student_catalog() reads the learner's level
 // from the signed-in account, so the client cannot ask for another level.
-export function useStudentCatalog() {
-  const [catalog, setCatalog] = useState<Catalog | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [nonce, setNonce] = useState(0);
-
-  const reload = useCallback(() => setNonce((n) => n + 1), []);
-
-  useEffect(() => {
-    let alive = true;
-    setLoading(true);
-    setError(null);
-    void (async () => {
+function fetchCatalog(): Promise<Catalog> {
+  if (!inflight) {
+    inflight = (async () => {
       const { data, error: err } = await supabase.rpc("student_catalog");
-      if (!alive) return;
-      if (err) {
-        setError(err.message);
-        setCatalog(null);
-        setLoading(false);
-        return;
-      }
+      if (err) throw new Error(err.message);
       const raw = (data as RawCatalog | null) ?? { level: null, subjects: [] };
       const ids = (raw.subjects ?? []).flatMap((s) => (s.units ?? []).map((u) => u.id));
       const meta = await loadUnitMeta(ids);
-      if (!alive) return;
-      setCatalog(normalizeCatalog(raw, meta));
-      setLoading(false);
+      cachedCatalog = normalizeCatalog(raw, meta);
+      return cachedCatalog;
     })();
+    inflight = inflight.finally(() => {
+      inflight = null;
+    });
+  }
+  return inflight;
+}
+
+export function useStudentCatalog() {
+  const [catalog, setCatalog] = useState<Catalog | null>(cachedCatalog);
+  const [loading, setLoading] = useState(!cachedCatalog);
+  const [error, setError] = useState<string | null>(null);
+  const [nonce, setNonce] = useState(0);
+
+  const reload = useCallback(() => {
+    cachedCatalog = null;
+    setNonce((n) => n + 1);
+  }, []);
+
+  useEffect(() => {
+    if (cachedCatalog) {
+      setCatalog(cachedCatalog);
+      setLoading(false);
+      setError(null);
+      return;
+    }
+    let alive = true;
+    setLoading(true);
+    setError(null);
+    fetchCatalog().then(
+      (next) => {
+        if (!alive) return;
+        setCatalog(next);
+        setLoading(false);
+      },
+      (err: unknown) => {
+        if (!alive) return;
+        setError(err instanceof Error ? err.message : String(err));
+        setCatalog(null);
+        setLoading(false);
+      },
+    );
     return () => {
       alive = false;
     };
   }, [nonce]);
 
   return { catalog, loading, error, reload };
+}
+
+// Until the catalog answers, the level (and so the theme) is unknown. Screens
+// must show a neutral skeleton then, never the standard layout: otherwise the
+// old design paints first and is replaced a moment later.
+export function useStudentTheme() {
+  const { catalog, loading, error, reload } = useStudentCatalog();
+  return {
+    catalog,
+    loading,
+    error,
+    reload,
+    settled: catalog !== null || error !== null,
+    theme: studentTheme(catalog?.level),
+  };
 }
 
 // The catalog RPC carries the unit, not its مدخل; a second read fills it in.
@@ -263,10 +308,19 @@ export function StudentCatalogScreen() {
   const theme = studentTheme(catalog?.level);
   const junior = theme === "junior";
   const explorer = theme === "explorer";
+  // While the level is still unknown, paint a neutral header: the standard
+  // TopBar is what used to flash for a moment before the theme settled.
+  const unknown = loading && !catalog;
+  const stacked = !unknown && (junior || explorer);
 
   return (
     <Screen className={junior ? "bg-[#FFF7EE]" : explorer ? "theme-explorer" : undefined}>
-      {junior ? (
+      {unknown ? (
+        <div className="bg-surface-high/60 px-5 pb-20 pt-6" aria-hidden>
+          <Skeleton className="h-8 w-28 rounded-full" />
+          <Skeleton className="mt-6 h-5 w-40" />
+        </div>
+      ) : junior ? (
         <JuniorHeader level={catalog?.level ?? null} />
       ) : explorer ? (
         <ExplorerHeader level={catalog?.level ?? null} subjects={subjects} />
@@ -276,7 +330,11 @@ export function StudentCatalogScreen() {
       <main
         className={cn(
           "flex-1 sm:px-6",
-          junior || explorer ? "relative z-10 -mt-12 px-4 pb-28" : "px-5 pb-8 pt-4",
+          stacked
+            ? "relative z-10 -mt-12 px-4 pb-28"
+            : unknown
+              ? "px-4 pb-8 pt-4"
+              : "px-5 pb-8 pt-4",
         )}
       >
         {loading ? (

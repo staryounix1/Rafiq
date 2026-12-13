@@ -8,15 +8,55 @@ import { StudentDashboard } from "@/components/platform/student-dashboard";
 import { useStudentCatalog } from "@/components/platform/student-catalog";
 import { ExplorerHome } from "@/components/platform/student-home-explorer";
 import { JuniorHome } from "@/components/platform/student-home-junior";
-import { Avatar, Screen, SectionHead } from "@/components/ui";
+import { Avatar, Screen, SectionHead, Skeleton } from "@/components/ui";
 import { children, lessons } from "@/lib/data";
 import { studentTheme } from "@/lib/junior-theme";
+
+// The level arrives once per session; until it does, a neutral skeleton stands
+// in for the home screen so the old design never paints before «البراعم» or
+// «المستكشف» takes over a moment later.
+function StudentHomeSkeleton() {
+  return (
+    <div className="min-h-dvh bg-surface-low px-5 pb-10 pt-6" aria-busy="true">
+      <div className="flex items-center justify-between">
+        <Skeleton className="h-10 w-24 rounded-full" />
+        <Skeleton className="h-11 w-11 rounded-full" />
+      </div>
+      <Skeleton className="mt-6 h-4 w-28" />
+      <Skeleton className="mt-3 h-7 w-2/3" />
+      <Skeleton className="mt-6 h-44 w-full rounded-[26px]" />
+      <div className="mt-4 grid grid-cols-2 gap-3">
+        <Skeleton className="h-[128px] rounded-[24px]" />
+        <Skeleton className="h-[128px] rounded-[24px]" />
+        <Skeleton className="h-[128px] rounded-[24px]" />
+        <Skeleton className="h-[128px] rounded-[24px]" />
+      </div>
+    </div>
+  );
+}
 
 export default function StudentHome() {
   const child = children[0];
   const lesson = lessons[0];
   const { catalog, loading } = useStudentCatalog();
   const theme = studentTheme(catalog?.level);
+
+  if (!catalog) {
+    if (loading) return <StudentHomeSkeleton />;
+    return (
+      <Screen>
+        <div className="flex flex-1 items-center justify-center px-6 py-16">
+          <div className="w-full max-w-sm rounded-2xl border border-danger/30 bg-danger/5 p-5 text-center">
+            <Icon name="alert" size={26} className="mx-auto text-danger" />
+            <p className="mt-3 text-[14px] font-bold text-danger">تعذّر تحميل بيانات مستواك</p>
+            <p className="mt-1 text-[12px] leading-6 text-danger/80">
+              تحقّق من الاتصال ثم أعد فتح الصفحة.
+            </p>
+          </div>
+        </div>
+      </Screen>
+    );
+  }
 
   if (theme === "junior") {
     return (

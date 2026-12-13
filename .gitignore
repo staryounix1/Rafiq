@@ -12,6 +12,12 @@ next-env.d.ts
 # local agent screenshots and baselines
 .mlai/browser/
 
+# release artifacts are uploaded to GitHub Releases, not committed
+dist/
+
+# supabase CLI cache
+supabase/.temp/
+
 # android / capacitor build outputs
 android/.gradle/
 android/build/

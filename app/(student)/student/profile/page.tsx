@@ -5,18 +5,47 @@ import { Icon } from "@/components/icon";
 import { TopBar } from "@/components/top-bar";
 import { SignOutButton } from "@/components/platform/sign-out-button";
 import { ExplorerProfile } from "@/components/platform/student-profile-explorer";
-import { useStudentCatalog } from "@/components/platform/student-catalog";
-import { Avatar, Progress, Screen, SectionHead } from "@/components/ui";
+import { JuniorProfile } from "@/components/platform/student-profile-junior";
+import { useStudentTheme } from "@/components/platform/student-catalog";
+import { Avatar, Progress, Screen, SectionHead, Skeleton } from "@/components/ui";
 import { children, parent, subjects } from "@/lib/data";
-import { studentTheme } from "@/lib/junior-theme";
 
 export default function StudentProfilePage() {
   const child = children[0];
   const best = [...subjects].sort((a, b) => b.progress - a.progress)[0];
-  const { catalog } = useStudentCatalog();
+  const { catalog, theme, settled } = useStudentTheme();
+
+  if (!settled) {
+    return (
+      <div className="min-h-dvh bg-[#FFF7EE] px-5 pb-10 pt-6" aria-busy="true">
+        <Skeleton className="h-9 w-9 rounded-full" />
+        <Skeleton className="mx-auto mt-6 h-20 w-20 rounded-full" />
+        <Skeleton className="mx-auto mt-3 h-5 w-32" />
+        <Skeleton className="mt-6 h-32 w-full rounded-[26px]" />
+        <div className="mt-3 grid grid-cols-2 gap-3">
+          <Skeleton className="h-[104px] rounded-[22px]" />
+          <Skeleton className="h-[104px] rounded-[22px]" />
+        </div>
+      </div>
+    );
+  }
+
+  // Preschool to third primary year: the «البراعم» profile.
+  if (theme === "junior") {
+    return (
+      <JuniorProfile
+        catalog={catalog}
+        name={child.name}
+        grade={catalog?.level?.name ?? child.grade}
+        streak={child.streak}
+        points={child.points}
+        parentName={parent.name}
+      />
+    );
+  }
 
   // Grades 4–6 get the Explorer profile with the trophy cabinet.
-  if (studentTheme(catalog?.level) === "explorer") {
+  if (theme === "explorer") {
     return (
       <ExplorerProfile
         catalog={catalog}

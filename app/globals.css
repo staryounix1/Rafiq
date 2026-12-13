@@ -51,7 +51,7 @@
 
 @layer components {
   .app-shell {
-    @apply relative mx-auto min-h-dvh w-full max-w-[440px] overflow-x-hidden bg-surface shadow-shell sm:max-w-[520px] md:max-w-[600px] lg:max-w-[720px] xl:max-w-[800px];
+    @apply relative mx-auto min-h-dvh w-full max-w-[440px] overflow-x-clip bg-surface shadow-shell sm:max-w-[520px] md:max-w-[600px] lg:max-w-[720px] xl:max-w-[800px];
   }
 
   .card {
