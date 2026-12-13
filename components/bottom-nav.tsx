@@ -3,12 +3,17 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Icon } from "./icon";
+import { useExplorerChromeActive } from "./explorer-nav";
 import { navConfig } from "@/lib/nav";
 import { cn } from "./ui";
 
 export function BottomNav({ role }: { role: "parent" | "teacher" | "student" }) {
   const pathname = usePathname();
+  const explorerChrome = useExplorerChromeActive();
   const items = navConfig[role];
+
+  // Grades 4–6 screens bring their own tab bar; the shared one steps aside.
+  if (role === "student" && explorerChrome) return null;
 
   return (
     <nav className="tabbar" aria-label="التنقل الرئيسي">

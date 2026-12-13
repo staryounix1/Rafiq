@@ -213,47 +213,115 @@
   }
 }
 
-/* Explorer theme (grades 4–6). One accent family (teal → cyan), gold for
-   rewards, green for success; every colour and radius below is used through
-   these variables so screens never carry one-off hex values. */
+/* Explorer theme (grades 4–6): dark glass over deep teal, gold for rewards,
+   parchment for documents, green for success. Every screen reads these
+   variables, so no screen carries a one-off colour. */
 .theme-explorer {
-  --ex-ink: #062a33;
-  --ex-muted: #3f5d66;
-  --ex-outline: #55707a;
-  --ex-surface: #f1f9fa;
-  --ex-card: #ffffff;
-  --ex-line: #d3e7eb;
-  --ex-brand: #0f4c5c;
-  --ex-brand-2: #0e7c93;
-  --ex-brand-soft: #e1f5f9;
-  --ex-gold: #f59e0b;
-  --ex-gold-soft: #fff4de;
-  --ex-gold-ink: #6b3f04;
-  --ex-green: #087a55;
-  --ex-green-soft: #e3f8f0;
-  --ex-danger: #b3261e;
-  --ex-danger-soft: #fdeceb;
+  --ex-ink: #f3fbfd;
+  --ex-muted: #a9c7ce;
+  --ex-outline: #86aab3;
+  --ex-surface: #062730;
+  --ex-card: rgba(9, 54, 66, 0.74);
+  --ex-line: rgba(255, 255, 255, 0.14);
+  --ex-line-strong: rgba(255, 255, 255, 0.24);
+  --ex-brand: #0e7c93;
+  --ex-brand-2: #25c2d9;
+  --ex-brand-soft: rgba(37, 194, 217, 0.16);
+  --ex-gold: #f0a81a;
+  --ex-gold-bright: #ffd75e;
+  --ex-gold-soft: rgba(255, 215, 94, 0.16);
+  --ex-gold-ink: #3a2500;
+  --ex-green: #2fd07a;
+  --ex-green-soft: rgba(47, 208, 122, 0.16);
+  --ex-danger: #ff5566;
+  --ex-danger-soft: rgba(255, 85, 102, 0.16);
+  --ex-purple: #a855f7;
+  --ex-parch: #f6ebd0;
+  --ex-parch-ink: #3d2c12;
   --ex-radius: 20px;
   --ex-radius-lg: 28px;
-  --ex-shadow: 0 12px 30px -24px rgba(6, 42, 51, 0.55);
-  --ex-shadow-lg: 0 26px 48px -34px rgba(6, 42, 51, 0.65);
+  --ex-shadow: 0 18px 40px -30px rgba(0, 0, 0, 0.9);
+  --ex-shadow-lg: 0 30px 60px -36px rgba(0, 0, 0, 0.95);
   background-color: var(--ex-surface);
+  background-image:
+    radial-gradient(120% 70% at 50% -10%, rgba(37, 194, 217, 0.18), transparent 62%),
+    radial-gradient(90% 60% at 100% 100%, rgba(240, 168, 26, 0.1), transparent 60%),
+    linear-gradient(180deg, #072a34 0%, #062730 48%, #05202a 100%);
   color: var(--ex-ink);
 }
 
-.theme-explorer .ex-card {
+.theme-explorer .ex-card,
+.ex-glass {
   border-radius: var(--ex-radius);
   border: 1px solid var(--ex-line);
-  background-color: var(--ex-card);
-  box-shadow: var(--ex-shadow);
+  background-image: linear-gradient(160deg, rgba(13, 68, 82, 0.78), rgba(6, 39, 48, 0.8));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    var(--ex-shadow);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
 }
 
 .ex-gradient {
   background-image: linear-gradient(135deg, var(--ex-brand) 0%, var(--ex-brand-2) 100%);
 }
 
+/* Gold is the reward colour: primary buttons, active nodes, completed paths. */
+.ex-gold {
+  color: var(--ex-gold-ink);
+  background-image: linear-gradient(140deg, #ffe38a 0%, var(--ex-gold-bright) 38%, var(--ex-gold) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.65),
+    inset 0 -2px 0 rgba(146, 90, 0, 0.35),
+    0 10px 26px -12px rgba(240, 168, 26, 0.65);
+}
+
+.ex-parch {
+  color: var(--ex-parch-ink);
+  background-color: var(--ex-parch);
+  background-image:
+    radial-gradient(80% 60% at 18% 8%, rgba(255, 255, 255, 0.7), transparent 60%),
+    radial-gradient(70% 70% at 90% 100%, rgba(186, 146, 74, 0.28), transparent 65%),
+    linear-gradient(150deg, #fbf3df 0%, var(--ex-parch) 55%, #ecdcb8 100%);
+  box-shadow:
+    inset 0 0 0 1px rgba(120, 86, 30, 0.28),
+    inset 0 0 32px rgba(150, 112, 44, 0.18),
+    var(--ex-shadow-lg);
+}
+
 .ex-glow {
-  background-image: radial-gradient(circle at 50% 50%, rgba(14, 124, 147, 0.28), transparent 70%);
+  background-image: radial-gradient(circle at 50% 50%, rgba(255, 215, 94, 0.45), transparent 68%);
+}
+
+.ex-glow-cyan {
+  background-image: radial-gradient(circle at 50% 50%, rgba(37, 194, 217, 0.32), transparent 70%);
+}
+
+.ex-chip {
+  border: 1px solid var(--ex-line);
+  background-color: rgba(255, 255, 255, 0.07);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+
+.ex-correct {
+  border-color: var(--ex-green);
+  background-image: linear-gradient(120deg, rgba(20, 120, 68, 0.55), rgba(9, 70, 45, 0.62));
+  box-shadow:
+    0 0 0 1px var(--ex-green),
+    0 0 30px -8px rgba(47, 208, 122, 0.7);
+}
+
+.ex-wrong {
+  border-color: var(--ex-danger);
+  background-image: linear-gradient(120deg, rgba(140, 30, 44, 0.5), rgba(80, 14, 26, 0.6));
+  box-shadow: 0 0 0 1px var(--ex-danger);
+}
+
+.ex-node-active {
+  box-shadow:
+    0 0 0 3px rgba(255, 215, 94, 0.55),
+    0 0 34px -4px rgba(240, 168, 26, 0.7);
 }
 
 @keyframes ex-float {
@@ -263,6 +331,29 @@
   }
   50% {
     transform: translateY(-6px) rotate(2deg);
+  }
+}
+
+@keyframes ex-pulse {
+  0%,
+  100% {
+    opacity: 0.55;
+    transform: scale(0.96);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.04);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .theme-explorer *,
+  .theme-explorer *::before,
+  .theme-explorer *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
   }
 }
 

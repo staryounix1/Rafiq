@@ -5,11 +5,19 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Icon } from "@/components/icon";
 import { TopBar } from "@/components/top-bar";
+import { ExplorerNav } from "@/components/explorer-nav";
+import {
+  ChestArt,
+  ExplorerSubjectArt,
+  KasbahScene,
+  QuillBookArt,
+  StarsRow,
+  explorerSubjectTint,
+} from "@/components/platform/explorer-art";
 import { EmptyState, LoadingCard, Progress, Screen, Skeleton, cn, toneStyles } from "@/components/ui";
 import { supabase } from "@/lib/supabase";
 import type { Tone } from "@/lib/data";
 import {
-  explorerSubjectStyle,
   juniorSessions,
   juniorSubjectStyle,
   studentTheme,
@@ -339,6 +347,7 @@ export function StudentCatalogScreen() {
           </>
         )}
       </main>
+      {explorer ? <ExplorerNav /> : null}
     </Screen>
   );
 }
@@ -694,48 +703,62 @@ export function ExplorerHeader({
   const pct = total ? Math.round((done / total) * 100) : 0;
 
   return (
-    <header className="ex-gradient relative overflow-hidden rounded-b-[32px] px-5 pb-16 pt-5 text-white sm:px-8">
-      <svg
+    <header className="relative overflow-hidden px-4 pb-14 pt-5 text-white sm:px-6">
+      <KasbahScene className="pointer-events-none absolute inset-0 h-full w-full opacity-60" />
+      <div
         aria-hidden
-        viewBox="0 0 340 180"
-        preserveAspectRatio="none"
-        className="pointer-events-none absolute inset-0 h-full w-full opacity-20"
-      >
-        <g fill="none" stroke="white" strokeWidth="1.4">
-          <path d="M-10 128C46 104 78 148 128 122S206 70 266 98 316 122 350 104" />
-          <path d="M-10 148C52 126 84 166 132 142S210 92 270 118 318 142 350 126" />
-          <path d="M-10 168C58 148 92 184 138 162S214 114 274 138 320 162 350 148" />
-        </g>
-      </svg>
-      <div className="relative flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <p className="text-[10.5px] font-bold tracking-[0.16em] text-white/70">مغامرة المعرفة</p>
-          <h1 className="mt-1 font-display text-[26px] font-bold leading-tight">دروسي</h1>
-        </div>
-        <span className="inline-flex max-w-[58%] items-center gap-1.5 rounded-full bg-white/15 px-3 py-1.5 text-[11px] font-bold ring-1 ring-white/25">
-          <Icon name="compass" size={14} className="shrink-0" />
-          <span className="truncate">{level?.name ?? "مستواك"}</span>
+        className="pointer-events-none absolute inset-0"
+        style={{
+          backgroundImage:
+            "linear-gradient(180deg, rgba(5,32,42,0.5) 0%, rgba(5,36,45,0.55) 55%, rgba(6,39,48,0.98) 100%)",
+        }}
+      />
+      <div className="relative flex items-center justify-between gap-3">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src="/generated/junior-boy.jpg"
+          alt=""
+          width={52}
+          height={52}
+          className="h-[52px] w-[52px] shrink-0 rounded-full object-cover ring-2 ring-[color:var(--ex-gold-bright)]"
+        />
+        <h1 className="flex min-w-0 items-center justify-center gap-2 font-display text-[22px] font-extrabold leading-tight">
+          مغامرة الدروس
+          <QuillBookArt className="h-8 w-8 shrink-0" />
+        </h1>
+        <Link
+          href="/student/profile"
+          aria-label="ملفي وإعداداتي"
+          className="ex-chip flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-white"
+        >
+          <Icon name="settings" size={18} />
+        </Link>
+      </div>
+      <div className="relative mt-2.5 flex justify-center">
+        <span className="ex-gold inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-extrabold">
+          <Icon name="cap" size={13} />
+          {level?.name ?? "مستواك"}
         </span>
       </div>
-      <div className="relative mt-5 rounded-2xl bg-white/12 p-3 ring-1 ring-white/20">
+      <div className="relative mt-3 rounded-2xl border border-white/10 bg-[rgba(6,39,48,0.62)] p-3 backdrop-blur">
         <div className="flex items-center justify-between text-[11.5px] font-bold">
           <span className="inline-flex items-center gap-1.5">
-            <Icon name="map" size={13} />
+            <Icon name="map" size={13} className="text-[color:var(--ex-gold-bright)]" />
             خط سير الرحلة
           </span>
-          <span className="tabular-nums">
+          <span className="tabular-nums text-[color:var(--ex-gold-bright)]" dir="ltr">
             {done} / {total}
           </span>
         </div>
         <div
-          className="mt-2 h-2 overflow-hidden rounded-full bg-white/20"
+          className="mt-2 h-2 overflow-hidden rounded-full bg-white/15"
           role="progressbar"
           aria-label="دروس مكتملة"
           aria-valuenow={pct}
           aria-valuemin={0}
           aria-valuemax={100}
         >
-          <span className="block h-full rounded-full bg-[#F7C948]" style={{ width: `${pct}%` }} />
+          <span className="ex-gold block h-full rounded-full" style={{ width: `${pct}%` }} />
         </div>
       </div>
     </header>
@@ -759,8 +782,8 @@ export function ExplorerPills({
     >
       {subjects.map((subject) => {
         const on = active === subject.id;
-        const style = explorerSubjectStyle(subject.name, subject.icon);
         const done = subject.lessons.filter((lesson) => lessonProgress(lesson) === 100).length;
+        const tint = explorerSubjectTint(subject.name);
         return (
           <button
             key={subject.id}
@@ -768,27 +791,23 @@ export function ExplorerPills({
             aria-pressed={on}
             onClick={() => onPick(on ? null : subject.id)}
             className={cn(
-              "flex min-h-[44px] shrink-0 items-center gap-2 rounded-full border px-3 py-2 text-[12.5px] font-bold transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--ex-brand)]",
+              "flex min-h-[46px] shrink-0 items-center gap-2 rounded-full border px-2 py-1.5 pl-3 text-[12px] font-bold transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--ex-gold-bright)]",
               on
-                ? "ex-gradient border-transparent text-white shadow-[var(--ex-shadow)]"
-                : "border-[color:var(--ex-line)] bg-white text-[color:var(--ex-ink)] hover:border-[color:var(--ex-brand-2)]",
+                ? "ex-gold border-transparent"
+                : "border-[color:var(--ex-line)] bg-white/[0.06] text-white hover:border-[color:var(--ex-line-strong)] hover:bg-white/10",
             )}
           >
             <span
-              className="flex h-6 w-6 items-center justify-center rounded-full"
-              style={
-                on
-                  ? { background: "rgba(255,255,255,0.2)", color: "#fff" }
-                  : { background: style.soft, color: style.accent }
-              }
+              className="relative flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full"
+              style={{ backgroundColor: on ? "rgba(58,37,0,0.12)" : tint }}
             >
-              <Icon name={style.icon} size={13} />
+              <ExplorerSubjectArt name={subject.name} className="h-full w-full" />
             </span>
             <span className="whitespace-nowrap">{subject.name}</span>
             <span
               className={cn(
                 "rounded-full px-1.5 py-0.5 text-[10px] tabular-nums",
-                on ? "bg-white/20 text-white" : "bg-[color:var(--ex-surface)] text-[color:var(--ex-muted)]",
+                on ? "bg-[rgba(58,37,0,0.16)] text-[color:var(--ex-gold-ink)]" : "bg-white/10 text-[color:var(--ex-muted)]",
               )}
             >
               {done}/{subject.lessons.length}
@@ -801,204 +820,275 @@ export function ExplorerPills({
 }
 
 export function ExplorerSubjectCard({ subject }: { subject: CatalogSubject }) {
-  const style = explorerSubjectStyle(subject.name, subject.icon);
   const total = subject.lessons.length;
   const done = subject.lessons.filter((lesson) => lessonProgress(lesson) === 100).length;
   const pct = total ? Math.round((done / total) * 100) : 0;
   const complete = total > 0 && done === total;
+  const tint = explorerSubjectTint(subject.name);
 
   return (
-    <article className="ex-card overflow-hidden">
-      <header className="flex items-center gap-3 px-4 pt-4">
+    <article className="space-y-3">
+      <header className="flex items-center gap-3 rounded-[22px] border border-[color:var(--ex-line)] bg-white/[0.05] p-2.5">
         <span
-          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl"
-          style={{ background: style.soft, color: style.accent }}
+          className="relative flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-2xl"
+          style={{ backgroundColor: tint }}
         >
-          <Icon name={style.icon} size={21} />
+          <ExplorerSubjectArt name={subject.name} className="h-full w-full" />
         </span>
         <div className="min-w-0 flex-1">
-          <h2 className="truncate font-display text-[16px] font-bold leading-tight text-[color:var(--ex-ink)]">
+          <h2 className="truncate font-display text-[15.5px] font-extrabold leading-tight text-white">
             {subject.name}
           </h2>
-          <p className="mt-0.5 text-[11px] font-bold tabular-nums text-[color:var(--ex-muted)]">
+          <p className="mt-0.5 text-[10.5px] font-bold tabular-nums text-[color:var(--ex-muted)]">
             {done} من {total} درسًا مكتملًا
           </p>
         </div>
         <span
-          className="rounded-full px-2 py-1 text-[10.5px] font-bold tabular-nums"
-          style={{
-            background: complete ? "var(--ex-green-soft)" : style.soft,
-            color: complete ? "var(--ex-green)" : style.accent,
-          }}
+          className={cn(
+            "rounded-full px-2 py-1 text-[10.5px] font-extrabold tabular-nums",
+            complete
+              ? "bg-[color:var(--ex-green-soft)] text-[color:var(--ex-green)] ring-1 ring-[color:var(--ex-green)]"
+              : "ex-gold",
+          )}
         >
           {pct}%
         </span>
       </header>
-      <div className="mt-3 px-4">
-        <div className="h-1.5 overflow-hidden rounded-full bg-[color:var(--ex-line)]">
-          <span
-            className="block h-full rounded-full"
-            style={{ width: `${pct}%`, background: complete ? "var(--ex-green)" : style.accent }}
-          />
-        </div>
-      </div>
-      <div className="mt-3 space-y-4 px-4 pb-4">
-        {subject.unitGroups.map((group) => {
-          const groupLessons = group.entries.flatMap((entry) => entry.lessons);
-          const groupDone = groupLessons.filter((lesson) => lessonProgress(lesson) === 100).length;
-          return (
-            <section
-              key={group.title}
-              aria-label={group.title}
-              className="rounded-2xl bg-[color:var(--ex-surface)] p-3"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <h3 className="inline-flex min-w-0 items-center gap-1.5 text-[12.5px] font-bold text-[color:var(--ex-brand)]">
-                  <Icon name="map" size={14} className="shrink-0" />
-                  <span className="truncate">{group.title}</span>
-                </h3>
-                <span className="shrink-0 text-[10.5px] font-bold tabular-nums text-[color:var(--ex-muted)]">
-                  {group.term ?? `${groupDone}/${groupLessons.length}`}
+
+      {subject.unitGroups.map((group, groupIndex) => {
+        const groupLessons = group.entries.flatMap((entry) => entry.lessons);
+        const groupDone = groupLessons.filter((lesson) => lessonProgress(lesson) === 100).length;
+        const groupPct = groupLessons.length
+          ? Math.round((groupDone / groupLessons.length) * 100)
+          : 0;
+        const groupDoneAll = groupLessons.length > 0 && groupDone === groupLessons.length;
+        const lastLesson = groupLessons[groupLessons.length - 1];
+
+        return (
+          <section key={group.title} aria-label={group.title} className="space-y-3">
+            <div className="relative overflow-hidden rounded-[22px] border border-[color:var(--ex-line)] bg-[linear-gradient(110deg,rgba(12,64,76,0.92),rgba(6,39,48,0.92))]">
+              <ExplorerSubjectArt
+                name={subject.name}
+                className="pointer-events-none absolute left-0 top-0 h-full w-[42%] opacity-70 saturate-[0.9]"
+              />
+              <div
+                aria-hidden
+                className="pointer-events-none absolute inset-0"
+                style={{
+                  backgroundImage:
+                    "linear-gradient(90deg, rgba(6,39,48,0) 0%, rgba(6,39,48,0.55) 26%, rgba(6,39,48,0.95) 52%, rgba(6,39,48,0.98) 100%)",
+                }}
+              />
+              <div className="relative flex items-center gap-3 p-3">
+                <div className="min-w-0 flex-1">
+                  <p className="text-[9.5px] font-extrabold uppercase tracking-[0.12em] text-[color:var(--ex-gold-bright)]">
+                    {/^الوحدة/.test(group.title) ? "مسار الوحدة" : `الوحدة ${groupIndex + 1}`}
+                  </p>
+                  <h3 className="mt-0.5 line-clamp-2 font-display text-[14.5px] font-extrabold leading-snug text-white">
+                    {group.title}
+                  </h3>
+                  <div className="mt-2 flex items-center gap-2">
+                    <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/15">
+                      <span className="ex-gold block h-full rounded-full" style={{ width: `${groupPct}%` }} />
+                    </span>
+                    <span className="shrink-0 text-[10.5px] font-extrabold tabular-nums text-white">
+                      {groupPct}%
+                    </span>
+                  </div>
+                  {group.term && !groupLessons.length ? (
+                    <p className="mt-1 text-[10px] text-[color:var(--ex-muted)]">{group.term}</p>
+                  ) : null}
+                </div>
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/10 text-white ring-1 ring-white/15">
+                  <Icon name="chevron-left" size={15} />
                 </span>
               </div>
-              {group.entries.map((entry, index) => (
-                <div key={entry.entry ?? index} className="mt-2.5">
-                  {entry.entry ? (
-                    <p className="inline-flex flex-wrap items-center gap-1.5 rounded-full bg-white px-2.5 py-1 text-[10.5px] font-bold text-[color:var(--ex-muted)] ring-1 ring-[color:var(--ex-line)]">
-                      <Icon name="layers" size={11} />
-                      مدخل {entry.entry}
-                      {entry.summary ? <span className="text-[color:var(--ex-outline)]">· {entry.summary}</span> : null}
-                    </p>
+            </div>
+
+            {group.entries.map((entry, index) => (
+              <div key={entry.entry ?? index}>
+                {entry.entry ? (
+                  <p className="mb-2 inline-flex flex-wrap items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.06] px-2.5 py-1 text-[10px] font-bold text-[color:var(--ex-muted)]">
+                    <Icon name="layers" size={11} className="text-[color:var(--ex-gold-bright)]" />
+                    مدخل {entry.entry}
+                    {entry.summary ? <span className="text-[color:var(--ex-outline)]">· {entry.summary}</span> : null}
+                  </p>
+                ) : null}
+                <ol className="relative mt-1 space-y-3">
+                  {entry.lessons.length > 1 ? (
+                    <span
+                      aria-hidden
+                      className="absolute bottom-10 right-[27px] top-8 w-0 border-r-2 border-dashed border-[color:var(--ex-line-strong)]"
+                    />
                   ) : null}
-                  <ol className="mt-2.5 space-y-2.5">
-                    {entry.lessons.map((lesson) => (
+                  {entry.lessons.map((lesson) => {
+                    const indexInSubject = subject.lessons.findIndex((item) => item.id === lesson.id);
+                    const position = indexInSubject < 0 ? 1 : indexInSubject;
+                    const pct = lessonProgress(lesson);
+                    const state =
+                      pct === 100
+                        ? "done"
+                        : pct > 0 ||
+                            subject.lessons
+                              .slice(0, position)
+                              .every((previous) => lessonProgress(previous) === 100)
+                          ? "current"
+                          : "locked";
+                    return (
                       <ExplorerLessonNode
                         key={lesson.id}
                         lesson={lesson}
-                        number={subject.lessons.indexOf(lesson) + 1}
-                        pct={lessonProgress(lesson)}
-                        state={
-                          lessonProgress(lesson) === 100
-                            ? "done"
-                            : subject.lessons
-                                .slice(0, subject.lessons.indexOf(lesson))
-                                .every((previous) => lessonProgress(previous) === 100)
-                              ? "current"
-                              : "locked"
-                        }
+                        subjectName={subject.name}
+                        number={position + 1}
+                        pct={pct}
+                        state={state}
                       />
-                    ))}
-                  </ol>
+                    );
+                  })}
+                </ol>
+              </div>
+            ))}
+
+            {groupLessons.length > 1 && lastLesson ? (
+              <Link
+                href={lessonLink(lastLesson)}
+                className="group flex items-center gap-3 rounded-[22px] border border-[rgba(168,85,247,0.45)] bg-[linear-gradient(110deg,rgba(72,32,110,0.75),rgba(38,18,58,0.85))] p-3 transition hover:border-[rgba(168,85,247,0.8)]"
+              >
+                <ChestArt className="h-12 w-12 shrink-0" />
+                <div className="min-w-0 flex-1">
+                  <p className="text-[9.5px] font-extrabold uppercase tracking-[0.12em] text-[#d8b4fe]">
+                    الدرس {groupLessons.length}
+                  </p>
+                  <p className="line-clamp-1 font-display text-[13.5px] font-extrabold text-white">
+                    تحدّي نهاية الوحدة
+                  </p>
+                  <p className="text-[10px] font-bold text-[#d8b4fe]/85">
+                    {groupDoneAll ? "أكملت الوحدة — راجع المعركة الكبرى" : "يفتح بعد إكمال دروس الوحدة"}
+                  </p>
                 </div>
-              ))}
-            </section>
-          );
-        })}
-      </div>
+                <span className="rounded-full bg-[#a855f7]/25 px-2.5 py-1 text-[10px] font-extrabold text-[#f3e8ff] ring-1 ring-[#a855f7]/50">
+                  معركة كبرى
+                </span>
+              </Link>
+            ) : null}
+          </section>
+        );
+      })}
     </article>
   );
 }
 
 function ExplorerLessonNode({
   lesson,
+  subjectName,
   number,
   pct,
   state,
 }: {
   lesson: CatalogLesson;
+  subjectName: string;
   number: number;
   pct: number;
   state: "done" | "current" | "locked";
 }) {
   const node =
     state === "done"
-      ? "border-2 border-[color:var(--ex-green)] bg-white text-[color:var(--ex-green)]"
+      ? "ex-gold"
       : state === "current"
-        ? "ex-gradient text-white ring-4 ring-[color:var(--ex-brand-soft)]"
-        : "border border-[color:var(--ex-line)] bg-white text-[color:var(--ex-outline)]";
+        ? "bg-[rgba(6,39,48,0.92)] ex-node-active"
+        : "bg-white/[0.07] text-white/70 ring-1 ring-white/15";
 
   return (
-    <li className="relative flex items-start gap-2.5">
+    <li className="relative flex items-start gap-3">
       <span
         aria-hidden
-        className="absolute right-[15px] top-11 h-[calc(100%-22px)] w-[2px] rounded-full bg-[color:var(--ex-line)]"
-      />
-      <span
         className={cn(
-          "relative z-10 mt-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-full",
+          "relative z-10 mt-1 flex h-14 w-14 shrink-0 items-center justify-center rounded-full",
           node,
         )}
       >
-        <Icon name={state === "done" ? "check" : state === "current" ? "play" : "lock"} size={14} />
+        {state === "done" ? (
+          <span className="flex flex-col items-center">
+            <Icon name="check" size={20} className="text-[color:var(--ex-gold-ink)]" />
+            <StarsRow className="mt-0.5 h-2.5 w-9" />
+          </span>
+        ) : state === "current" ? (
+          <span className="relative flex h-[50px] w-[50px] items-center justify-center overflow-hidden rounded-full ring-2 ring-[color:var(--ex-gold-bright)]">
+            <ExplorerSubjectArt name={subjectName} className="h-full w-full" />
+          </span>
+        ) : (
+          <Icon name="lock" size={19} />
+        )}
       </span>
+
       <Link
         href={lessonLink(lesson)}
         aria-label={`${lesson.title} — ${state === "done" ? "مكتمل" : state === "current" ? "المهمة الحالية" : "مغلق"}`}
         className={cn(
-          "min-w-0 flex-1 rounded-2xl border p-2.5 transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--ex-brand)]",
-          state === "current"
-            ? "border-[color:var(--ex-brand-2)] bg-white shadow-[var(--ex-shadow)]"
-            : "border-[color:var(--ex-line)] bg-white hover:border-[color:var(--ex-brand-2)]",
-          state === "locked" && "bg-[color:var(--ex-surface)]",
+          "ex-card min-w-0 flex-1 p-3 transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--ex-gold-bright)]",
+          state === "current" && "border-[rgba(255,215,94,0.5)]",
+          state === "locked" && "opacity-80",
+          state !== "locked" && "hover:border-[color:var(--ex-line-strong)]",
         )}
       >
-        <div className="flex items-center gap-2">
-          <div className="min-w-0 flex-1">
-            <p className="text-[10px] font-bold tabular-nums text-[color:var(--ex-outline)]">الدرس {number}</p>
-            <h4
-              className={cn(
-                "mt-0.5 truncate font-display text-[14px] font-bold",
-                state === "locked" ? "text-[color:var(--ex-muted)]" : "text-[color:var(--ex-ink)]",
-              )}
-            >
-              {lesson.title}
-            </h4>
-          </div>
+        <div className="flex items-center justify-between gap-2">
+          <span className="rounded-full bg-white/10 px-2 py-0.5 text-[9.5px] font-extrabold tabular-nums text-white/85">
+            الدرس {number}
+          </span>
           {state === "done" ? (
-            <span className="shrink-0 rounded-full bg-[color:var(--ex-green-soft)] px-2 py-0.5 text-[10px] font-bold text-[color:var(--ex-green)]">
-              مكتمل
+            <span className="rounded-full bg-[color:var(--ex-green-soft)] px-2 py-0.5 text-[9.5px] font-extrabold text-[color:var(--ex-green)] ring-1 ring-[color:var(--ex-green)]/50">
+              مكتمل {pct}%
             </span>
           ) : state === "current" ? (
-            <span className="shrink-0 rounded-full bg-[color:var(--ex-gold-soft)] px-2 py-0.5 text-[10px] font-bold text-[color:var(--ex-gold-ink)]">
-              المهمة الحالية
-            </span>
-          ) : null}
+            <span className="ex-gold rounded-full px-2 py-0.5 text-[9.5px] font-extrabold">المهمة الحالية</span>
+          ) : (
+            <span className="rounded-full bg-white/10 px-2 py-0.5 text-[9.5px] font-extrabold text-white/70">مغلق</span>
+          )}
         </div>
+
+        <h4
+          className={cn(
+            "mt-1.5 line-clamp-2 font-display text-[13.5px] font-extrabold leading-snug",
+            state === "locked" ? "text-[color:var(--ex-muted)]" : "text-white",
+          )}
+        >
+          {lesson.title}
+        </h4>
+
         {state === "locked" ? (
-          <p className="mt-1 inline-flex items-center gap-1 text-[10.5px] font-bold text-[color:var(--ex-outline)]">
-            <Icon name="lock" size={11} />
+          <p className="mt-1.5 inline-flex items-center gap-1 text-[10px] font-bold text-[color:var(--ex-outline)]">
+            <Icon name="lock" size={10} />
             يُفتح بعد إكمال الدرس السابق
           </p>
         ) : (
           <>
             <div className="mt-2 flex items-center gap-2">
-              <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-[color:var(--ex-line)]">
+              <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/12">
                 <span
-                  className="block h-full rounded-full"
-                  style={{
-                    width: `${pct}%`,
-                    background: state === "done" ? "var(--ex-green)" : "var(--ex-brand-2)",
-                  }}
+                  className={cn("block h-full rounded-full", state === "done" ? "bg-[color:var(--ex-green)]" : "ex-gold")}
+                  style={{ width: `${pct}%` }}
                 />
               </span>
               <span className="shrink-0 text-[10px] font-bold tabular-nums text-[color:var(--ex-muted)]">
                 {pct}%
               </span>
             </div>
-            <div className="mt-2 flex items-center justify-between">
-              <span className="inline-flex items-center gap-1 text-[10.5px] text-[color:var(--ex-outline)]">
+            <div className="mt-2 flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1 text-[10px] font-bold text-[color:var(--ex-outline)]">
                 <Icon name="clock" size={11} />
                 {lesson.duration} دقيقة
               </span>
-              <span
-                className={cn(
-                  "inline-flex items-center gap-1 text-[11.5px] font-bold",
-                  state === "current" ? "text-[color:var(--ex-brand-2)]" : "text-[color:var(--ex-brand)]",
-                )}
-              >
-                {state === "done" ? "راجع الدرس" : "تابع التعلم"}
-                <Icon name="chevron-left" size={14} />
-              </span>
+              {state === "current" ? (
+                <span className="ex-gold inline-flex min-h-[36px] items-center gap-1 rounded-full px-3 text-[11px] font-extrabold">
+                  المهمة
+                  <span aria-hidden>⚔️</span>
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[color:var(--ex-brand-2)]">
+                  راجع الدرس
+                  <Icon name="chevron-left" size={13} />
+                </span>
+              )}
             </div>
           </>
         )}

@@ -151,20 +151,22 @@ const social: CatalogSubject = {
   icon: null,
   tone: "violet",
   lessons: [
-    lesson("soc-1", "إشعاع الدولة الإدريسية", "completed", 5, 5, 50),
-    lesson("soc-2", "مدن المغرب العتيقة", "pending", 0, null, 45),
+    lesson("soc-1", "تاريخ المغرب: العهد الأمازيغي والفينيقي", "completed", 5, 5, 50),
+    lesson("soc-2", "معالم الحضارة المغربية", "in_progress", 2, 5, 45),
+    lesson("soc-3", "جغرافية المغرب: التضاريس والمناخ", "pending", 0, null, 45),
   ],
   unitGroups: [
     {
-      title: "الوحدة 1",
+      title: "حضارات المغرب القديم",
       term: "التاريخ",
       entries: [
         {
           entry: null,
           summary: null,
           lessons: [
-            lesson("soc-1", "إشعاع الدولة الإدريسية", "completed", 5, 5, 50),
-            lesson("soc-2", "مدن المغرب العتيقة", "pending", 0, null, 45),
+            lesson("soc-1", "تاريخ المغرب: العهد الأمازيغي والفينيقي", "completed", 5, 5, 50),
+            lesson("soc-2", "معالم الحضارة المغربية", "in_progress", 2, 5, 45),
+            lesson("soc-3", "جغرافية المغرب: التضاريس والمناخ", "pending", 0, null, 45),
           ],
         },
       ],
@@ -225,7 +227,7 @@ function ExplorerPreview() {
 
   return (
     <div className="theme-explorer min-h-dvh pb-16">
-      <nav className="sticky top-0 z-30 border-b border-[color:var(--ex-line)] bg-white/95 px-3 py-2 backdrop-blur">
+      <nav className="sticky top-0 z-30 border-b border-[color:var(--ex-line)] bg-[rgba(6,39,48,0.92)] px-3 py-2 backdrop-blur-xl">
         <div className="mx-auto flex max-w-[560px] items-center gap-1.5">
           {SCREENS.map((item) => (
             <Link
@@ -234,10 +236,10 @@ function ExplorerPreview() {
               scroll={false}
               aria-current={screen === item.id ? "page" : undefined}
               className={cn(
-                "flex min-h-[38px] flex-1 items-center justify-center rounded-full px-2 text-[11.5px] font-bold transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--ex-brand)]",
+                "flex min-h-[38px] flex-1 items-center justify-center rounded-full px-2 text-[11.5px] font-bold transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--ex-gold-bright)]",
                 screen === item.id
-                  ? "ex-gradient text-white"
-                  : "bg-[color:var(--ex-surface)] text-[color:var(--ex-muted)] hover:text-[color:var(--ex-ink)]",
+                  ? "ex-gold"
+                  : "bg-white/[0.06] text-[color:var(--ex-muted)] ring-1 ring-white/10 hover:text-white",
               )}
             >
               {item.label}
