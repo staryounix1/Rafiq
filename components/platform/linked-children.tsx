@@ -33,6 +33,7 @@ export function LinkedChildren() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [issued, setIssued] = useState<IssuedCode | null>(null);
+  const [access, setAccess] = useState<{ childId: string; code: string } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   const [levels, setLevels] = useState<ChildLevelOption[]>([]);
@@ -164,6 +165,48 @@ export function LinkedChildren() {
     }
   }
 
+  // The child's standing code: the only thing they need to enter, and the parent
+  // is the only one who can read or replace it.
+  async function showCode(childId: string) {
+    setBusy(`code:${childId}`);
+    setError(null);
+    setNotice(null);
+    const { data, error: rpcError } = await supabase.rpc("child_access_code", { p_child: childId });
+    setBusy(null);
+    if (rpcError) {
+      setError(mapError(rpcError.message));
+      return;
+    }
+    if (typeof data === "string") setAccess({ childId, code: data });
+  }
+
+  async function rotateCode(childId: string) {
+    setBusy(`code:${childId}`);
+    setError(null);
+    setNotice(null);
+    const { data, error: rpcError } = await supabase.rpc("rotate_child_access_code", {
+      p_child: childId,
+    });
+    setBusy(null);
+    if (rpcError) {
+      setError(mapError(rpcError.message));
+      return;
+    }
+    if (typeof data === "string") {
+      setAccess({ childId, code: data });
+      setNotice("تغيّر رمز الدخول، والرمز السابق لم يعد يفتح الحساب.");
+    }
+  }
+
+  async function copyCode(code: string) {
+    try {
+      await navigator.clipboard.writeText(code);
+      setNotice("نُسخ الرمز.");
+    } catch {
+      setNotice("انسخ الرمز يدوياً.");
+    }
+  }
+
   if (state === "loading") {
     return (
       <div className="space-y-2" aria-busy="true">
@@ -240,7 +283,7 @@ export function LinkedChildren() {
                     <span dir="ltr">{child.login_alias}</span>
                   </>
                 ) : (
-                  " · بلا دخول بعد"
+                  " · الدخول بالرمز"
                 )}
               </p>
             </div>
@@ -253,6 +296,54 @@ export function LinkedChildren() {
             >
               {child.status === "active" ? "نشط" : "موقوف"}
             </span>
+          </div>
+
+          <div className="mt-3 rounded-lg border border-brand/25 bg-brand-soft/40 p-3">
+            {access && access.childId === child.id ? (
+              <>
+                <p className="text-[11.5px] leading-5 text-ink">
+                  رمز دخول التلميذ — يكتبه في منصة التلميذ وحده، بلا كلمة مرور:
+                </p>
+                <p
+                  dir="ltr"
+                  className="mt-2 select-all font-mono text-[22px] font-bold tracking-[0.35em] text-brand"
+                >
+                  {access.code}
+                </p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void copyCode(access.code)}
+                    className="inline-flex h-10 items-center gap-2 rounded-lg border border-surface-high bg-surface px-3 text-[12px] font-bold text-ink"
+                  >
+                    <Icon name="copy" className="h-4 w-4" />
+                    نسخ الرمز
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void rotateCode(child.id)}
+                    disabled={busy === `code:${child.id}`}
+                    className="inline-flex h-10 items-center gap-2 rounded-lg border border-surface-high bg-surface px-3 text-[12px] font-bold text-ink disabled:opacity-60"
+                  >
+                    <Icon name="refresh" className="h-4 w-4" />
+                    {busy === `code:${child.id}` ? "جارٍ التبديل…" : "تبديل الرمز"}
+                  </button>
+                </div>
+                <p className="mt-2 text-[11px] leading-5 text-outline">
+                  عند تبديله يتوقف الرمز القديم فوراً؛ التقدّم والدخول يبقيان كما هما.
+                </p>
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={() => void showCode(child.id)}
+                disabled={busy === `code:${child.id}`}
+                className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg border border-brand/30 bg-surface px-3 text-[12.5px] font-bold text-brand disabled:opacity-60"
+              >
+                <Icon name="lock" className="h-4 w-4" />
+                {busy === `code:${child.id}` ? "جارٍ العرض…" : "عرض رمز دخول التلميذ"}
+              </button>
+            )}
           </div>
 
           <div className="mt-3 flex flex-wrap gap-2">

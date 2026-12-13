@@ -131,6 +131,9 @@ echo "p7_official_levels.sql: passed"
 "${PSQL[@]}" -d rafiq -f "$ROOT/supabase/tests/p8_units_entries.sql"
 echo "p8_units_entries.sql: passed"
 
+"${PSQL[@]}" -d rafiq -f "$ROOT/supabase/tests/p9_student_code_login.sql"
+echo "p9_student_code_login.sql: passed"
+
 # Rollback smoke: 0016_down restores the 0013 + 0014 shape, and 0016 re-applies.
 cat > "$WORK/rollback_check_0016.sql" <<'SQL'
 do $$
@@ -345,6 +348,57 @@ end $$;
 SQL
 "${PSQL[@]}" -d rafiq -f "$WORK/reapply_check_0019.sql"
 echo "rollback/0019_down.sql: passed"
+
+# 0022 smoke: the rollback drops the five functions and changes no row, so the
+# child keeps her standing code and her linked login; re-applying restores the
+# code login.
+"${PSQL[@]}" -d rafiq -f "$ROOT/supabase/rollback/0022_down.sql"
+
+cat > "$WORK/rollback_check_0022.sql" <<'SQL'
+do $$
+declare v_linked uuid;
+begin
+  if to_regprocedure('rafiq.student_code_claim(text)') is not null then
+    raise exception '0022_down left student_code_claim behind';
+  end if;
+  if to_regprocedure('rafiq.child_access_code(uuid)') is not null then
+    raise exception '0022_down left child_access_code behind';
+  end if;
+
+  select s.auth_user_id into v_linked
+  from rafiq.student_accounts s
+  where s.id = 'c9000000-0000-0000-0000-0000000000c1';
+
+  if v_linked is null then
+    raise exception '0022_down unlinked a child that had logged in';
+  end if;
+  raise notice 'ok: 0022_down drops the functions and keeps the rows';
+end $$;
+SQL
+"${PSQL[@]}" -d rafiq -f "$WORK/rollback_check_0022.sql"
+
+"${PSQL[@]}" -d rafiq -f "$ROOT/supabase/migrations/0022_student_code_login.sql" >/dev/null
+
+cat > "$WORK/reapply_check_0022.sql" <<'SQL'
+do $$
+declare v_claim jsonb;
+begin
+  if to_regprocedure('rafiq.student_code_claim(text)') is null then
+    raise exception '0022 did not re-apply';
+  end if;
+  if has_function_privilege('authenticated', 'rafiq.student_code_claim(text)', 'execute') then
+    raise exception 're-applied 0022 exposed student_code_claim to authenticated';
+  end if;
+
+  v_claim := rafiq.student_code_claim('P9BBBBBB');
+  if v_claim ->> 'ok' is distinct from 'true' then
+    raise exception 're-applied 0022 cannot claim a known code (%)', v_claim;
+  end if;
+  raise notice 'ok: 0022 re-applies with the same grants';
+end $$;
+SQL
+"${PSQL[@]}" -d rafiq -f "$WORK/reapply_check_0022.sql"
+echo "rollback/0022_down.sql: passed"
 
 # 0021 rests on the 0020 ladder: it seeds subjects onto those levels, so its
 # rollback has to run before 0020's. It removes exactly what 0021 created and

@@ -13,7 +13,12 @@ import {
 import { supabase, supabaseConfigured } from "@/lib/supabase";
 import { setProgressIdentity } from "@/lib/experience/progress";
 import { aliasToEmail, normalizeAlias } from "./student-email";
-import { redeemStudentInvite, resetStudentPassword as resetViaGateway } from "./student-gateway";
+import {
+  loginWithStudentCode,
+  redeemStudentInvite,
+  resetStudentPassword as resetViaGateway,
+} from "./student-gateway";
+
 import type { AuthResult, PlatformAccount, PlatformRole } from "./types";
 
 type AuthState = "loading" | "unconfigured" | "signed-out" | "signed-in";
@@ -32,6 +37,7 @@ type AuthContextValue = {
     password: string
   ) => Promise<AuthResult>;
   redeemInvite: (code: string, alias: string, password: string) => Promise<AuthResult>;
+  signInWithStudentCode: (code: string) => Promise<AuthResult>;
   resetStudentPassword: (code: string, password: string) => Promise<AuthResult>;
   resendConfirmation: (email: string) => Promise<AuthResult>;
   signOut: () => Promise<void>;
@@ -48,6 +54,7 @@ const MESSAGES: Record<string, string> = {
   email_address_invalid: "صيغة البريد غير صحيحة.",
   signup_disabled: "إنشاء الحسابات مغلق مؤقتاً. تواصل مع الدعم.",
   invite_not_found: "رمز الدعوة غير صحيح. تحقق منه مع ولي الأمر.",
+  code_not_found: "رمز الدخول غير صحيح. تحقق منه مع ولي الأمر.",
   invite_used: "رمز الدعوة مستخدم مسبقاً.",
   invite_expired: "انتهت صلاحية رمز الدعوة. اطلب رمزاً جديداً من ولي الأمر.",
   invite_locked: "أوقفنا هذا الرمز مؤقتاً بعد محاولات خاطئة. اطلب رمزاً جديداً.",
@@ -248,6 +255,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     []
   );
 
+  const signInWithStudentCode = useCallback(async (code: string): Promise<AuthResult> => {
+    if (!supabaseConfigured) {
+      return { ok: false, message: "قاعدة البيانات غير مهيأة في هذا الإصدار." };
+    }
+    const clean = code.replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+    const result = await loginWithStudentCode(clean);
+    if (!result.ok) return { ok: false, ...gatewayMessage(result.error) };
+
+    const { error } = await supabase.auth.verifyOtp({
+      token_hash: result.tokenHash,
+      type: "magiclink",
+    });
+    if (error) return { ok: false, ...matchMessage(error.message) };
+    return { ok: true };
+  }, []);
+
   const resetStudentPassword = useCallback(
     async (code: string, password: string): Promise<AuthResult> => {
       if (!supabaseConfigured) {
@@ -287,6 +310,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       signIn,
       signUp,
       redeemInvite,
+      signInWithStudentCode,
       resetStudentPassword,
       resendConfirmation,
       signOut,
@@ -300,6 +324,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       signIn,
       signUp,
       redeemInvite,
+      signInWithStudentCode,
       resetStudentPassword,
       resendConfirmation,
       signOut,

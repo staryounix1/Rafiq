@@ -39,6 +39,7 @@ const STATUS: Record<string, number> = {
   method_not_allowed: 405,
   invite_not_found: 404,
   reset_not_found: 404,
+  code_not_found: 404,
   invite_used: 409,
   invite_in_progress: 409,
   invite_expired: 410,
@@ -109,6 +110,87 @@ async function rpc(admin: Admin, name: string, params: Record<string, unknown>):
   return (data ?? null) as Claim;
 }
 
+// A student enters with the standing code the parent holds: no password, no
+// alias. The code is the secret, so the budget above is the only brute-force
+// guard. The account is provisioned on first use, and the session is minted as a
+// one-time magic-link token the app exchanges with verifyOtp either way.
+async function loginByCode(admin: Admin, code: string, requestId: string, headers: HeadersInit) {
+  const claim = await rpc(admin, "student_code_claim", { p_code: code }).catch(() => null);
+  if (!claim?.ok) {
+    const name = String(claim?.error ?? "server_error");
+    log(requestId, "login", name);
+    return fail(name, headers);
+  }
+
+  const studentId = String(claim.student_id);
+  const fullName = String(claim.full_name ?? "");
+  let userId = claim.auth_user_id ? String(claim.auth_user_id) : null;
+  let email = claim.email ? String(claim.email) : "";
+  let createdHere = false;
+  let bound = Boolean(claim.auth_user_id);
+
+  try {
+    if (!userId) {
+      userId = claim.existing_user_id ? String(claim.existing_user_id) : null;
+
+      if (!userId) {
+        const created = await withTimeout(
+          admin.auth.admin.createUser({
+            email,
+            password: crypto.randomUUID() + crypto.randomUUID(),
+            email_confirm: true,
+            user_metadata: { rafiq_role: "student", full_name: fullName },
+          }),
+          ADMIN_TIMEOUT_MS,
+        );
+        if (created.error || !created.data?.user) {
+          log(requestId, "login", "create_failed", created.error?.message ?? "no_user");
+          return fail("server_error", headers);
+        }
+        userId = created.data.user.id;
+        createdHere = true;
+      }
+
+      const committed = await rpc(admin, "student_code_commit", {
+        p_student_id: studentId,
+        p_auth_user_id: userId,
+      });
+      if (!committed?.ok) {
+        if (createdHere) await admin.auth.admin.deleteUser(userId).catch(() => null);
+        const name = String(committed?.error ?? "server_error");
+        log(requestId, "login", name);
+        return fail(name, headers);
+      }
+      bound = true;
+    } else {
+      const user = await withTimeout(admin.auth.admin.getUserById(userId), ADMIN_TIMEOUT_MS);
+      email = user.data?.user?.email ?? email;
+    }
+
+    if (!email) {
+      log(requestId, "login", "account_missing");
+      return fail("server_error", headers);
+    }
+
+    const link = await withTimeout(
+      admin.auth.admin.generateLink({ type: "magiclink", email }),
+      ADMIN_TIMEOUT_MS,
+    );
+    const tokenHash = link.data?.properties?.hashed_token;
+    if (link.error || !tokenHash) {
+      log(requestId, "login", "link_failed", link.error?.message ?? "no_token");
+      return fail("server_error", headers);
+    }
+
+    log(requestId, "login", "ok");
+    return done({ token_hash: tokenHash, email, full_name: fullName }, headers);
+  } catch (error) {
+    if (createdHere && !bound && userId) await admin.auth.admin.deleteUser(userId).catch(() => null);
+    log(requestId, "login", "failed", (error as Error).message);
+    return fail("server_error", headers);
+  }
+}
+
 Deno.serve(async (request) => {
   const requestId = crypto.randomUUID();
   const headers = responseHeaders(request.headers.get("origin"));
@@ -127,16 +209,27 @@ Deno.serve(async (request) => {
     return fail("bad_request", headers);
   }
 
-  const action = payload.action === "reset" ? "reset" : payload.action === "redeem" ? "redeem" : null;
+  const action = payload.action === "reset"
+    ? "reset"
+    : payload.action === "redeem"
+    ? "redeem"
+    : payload.action === "login"
+    ? "login"
+    : null;
   if (!action) return fail("bad_request", headers);
 
   const code = String(payload.code ?? "").trim().toUpperCase();
   const password = String(payload.password ?? "");
   const alias = String(payload.alias ?? "").trim().toLowerCase();
 
-  if (password.length < 8 || password.length > 72) return fail("weak_password", headers);
+  if (action !== "login" && (password.length < 8 || password.length > 72)) {
+    return fail("weak_password", headers);
+  }
   if (!CODE_PATTERN.test(code)) {
-    return fail(action === "reset" ? "reset_not_found" : "invite_not_found", headers);
+    return fail(
+      action === "reset" ? "reset_not_found" : action === "login" ? "code_not_found" : "invite_not_found",
+      headers,
+    );
   }
   if (action === "redeem" && !ALIAS_PATTERN.test(alias)) return fail("invalid_alias", headers);
 
@@ -158,6 +251,10 @@ Deno.serve(async (request) => {
   } catch (error) {
     log(requestId, action, "rate_limit_failed", (error as Error).message);
     return fail("server_error", headers);
+  }
+
+  if (action === "login") {
+    return await loginByCode(admin, code, requestId, headers);
   }
 
   if (action === "reset") {

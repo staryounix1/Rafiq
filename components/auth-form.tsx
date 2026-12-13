@@ -29,6 +29,108 @@ const roleOf = (variant: Variant) =>
   variant.startsWith("parent") ? "parent" : variant.startsWith("teacher") ? "teacher" : "student";
 
 export function AuthForm({ variant }: { variant: Variant }) {
+  if (variant === "student-login") return <StudentCodeForm />;
+  return <EmailAuthForm variant={variant} />;
+}
+
+function StudentCodeForm() {
+  const router = useRouter();
+  const auth = useAuth();
+
+  const [code, setCode] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [fieldError, setFieldError] = useState("");
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError("");
+    const issue = codeError(code);
+    setFieldError(issue ?? "");
+    if (issue) return;
+
+    setBusy(true);
+    try {
+      const result = await auth.signInWithStudentCode(code);
+      if (!result.ok) {
+        setError(result.message);
+        return;
+      }
+      router.push(targets["student-login"]);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form onSubmit={submit} className="space-y-4" noValidate>
+      <div>
+        <label htmlFor="code" className="label">
+          رمز الدخول من ولي الأمر
+        </label>
+        <div className="relative">
+          <Icon
+            name="user-plus"
+            size={17}
+            className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-outline"
+          />
+          <input
+            id="code"
+            name="code"
+            dir="ltr"
+            autoComplete="one-time-code"
+            autoCapitalize="characters"
+            spellCheck={false}
+            maxLength={12}
+            value={code}
+            onChange={(event) => setCode(event.target.value.toUpperCase())}
+            placeholder="ABCD1234"
+            aria-invalid={Boolean(fieldError)}
+            className="field pr-10 text-center font-mono text-[17px] tracking-[0.3em]"
+          />
+        </div>
+        {fieldError ? <p className="meta mt-1.5 text-danger-ink">{fieldError}</p> : null}
+        <p className="meta mt-2 leading-5">
+          الرمز كما يظهر عند ولي أمرك وحده. لا كلمة مرور ولا بريد.
+        </p>
+      </div>
+
+      {error ? (
+        <p
+          role="alert"
+          className="flex items-center gap-2 rounded-md bg-danger-soft px-3 py-2 text-[12px] font-bold text-danger-ink"
+        >
+          <Icon name="warning" size={15} />
+          {error}
+        </p>
+      ) : null}
+
+      <button type="submit" disabled={busy} className="btn-primary w-full">
+        {busy ? (
+          <span className="flex items-center gap-2">
+            <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/35 border-t-white" />
+            لحظة…
+          </span>
+        ) : (
+          <>
+            دخول بالرمز
+            <Icon name="arrow-left" size={17} />
+          </>
+        )}
+      </button>
+
+      <p className="meta text-center leading-5">
+        لا تملك رمزاً؟ اطلبه من ولي أمرك، أو{" "}
+        <Link href="/student/invite" className="font-bold text-brand">
+          فعّل حسابك برمز دعوة
+        </Link>
+        .
+      </p>
+    </form>
+  );
+}
+
+function EmailAuthForm({ variant }: { variant: Variant }) {
   const router = useRouter();
   const auth = useAuth();
 

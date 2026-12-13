@@ -40,7 +40,7 @@ export function passwordError(password: string): string | null {
 
 export function codeError(code: string): string | null {
   const clean = code.replace(/[^A-Za-z0-9]/g, "");
-  if (!clean) return "اكتب رمز الدعوة.";
-  if (clean.length !== 8) return "رمز الدعوة ٨ أحرف.";
+  if (!clean) return "اكتب الرمز.";
+  if (clean.length < 4 || clean.length > 12) return "الرمز بين ٤ و١٢ خانة.";
   return null;
 }

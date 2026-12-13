@@ -6,8 +6,20 @@ const PUBLISHABLE_KEY = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? "";
 
 export type GatewayResult = { ok: true; email?: string } | { ok: false; error: string };
 
-async function call(body: Record<string, unknown>): Promise<GatewayResult> {
-  if (!GATEWAY_URL || !PUBLISHABLE_KEY) return { ok: false, error: "not_configured" };
+export type CodeLoginResult =
+  | { ok: true; tokenHash: string; email: string; fullName: string }
+  | { ok: false; error: string };
+
+type Payload = {
+  ok?: boolean;
+  error?: string;
+  email?: string;
+  token_hash?: string;
+  full_name?: string;
+};
+
+async function post(body: Record<string, unknown>): Promise<Payload | null> {
+  if (!GATEWAY_URL || !PUBLISHABLE_KEY) return null;
 
   try {
     const response = await fetch(GATEWAY_URL, {
@@ -20,15 +32,35 @@ async function call(body: Record<string, unknown>): Promise<GatewayResult> {
       body: JSON.stringify(body),
     });
 
-    const data = (await response.json().catch(() => null)) as
-      | { ok?: boolean; error?: string; email?: string }
-      | null;
-
-    if (response.ok && data?.ok) return { ok: true, email: data.email };
+    const data = (await response.json().catch(() => null)) as Payload | null;
+    if (response.ok && data?.ok) return data;
     return { ok: false, error: data?.error ?? "unknown" };
   } catch {
     return { ok: false, error: "unknown" };
   }
+}
+
+async function call(body: Record<string, unknown>): Promise<GatewayResult> {
+  const data = await post(body);
+  if (!data) return { ok: false, error: "not_configured" };
+  if (data.ok) return { ok: true, email: data.email };
+  return { ok: false, error: data.error ?? "unknown" };
+}
+
+// The student's whole credential is the standing code the parent holds: the
+// gateway answers with a one-time token the app trades for a session.
+export async function loginWithStudentCode(code: string): Promise<CodeLoginResult> {
+  const data = await post({ action: "login", code });
+  if (!data) return { ok: false, error: "not_configured" };
+  if (data.ok && data.token_hash && data.email) {
+    return {
+      ok: true,
+      tokenHash: data.token_hash,
+      email: data.email,
+      fullName: data.full_name ?? "",
+    };
+  }
+  return { ok: false, error: data.error ?? "unknown" };
 }
 
 export function redeemStudentInvite(code: string, alias: string, password: string) {
