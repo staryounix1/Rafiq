@@ -5,100 +5,35 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Icon } from "@/components/icon";
 import { Wordmark } from "@/components/logo";
+import { AdminMobileNav } from "@/components/admin/admin-mobile-nav";
+import { AdminTopBar } from "@/components/admin/admin-top-bar";
+import { AdminCommandPalette } from "@/components/admin/command-palette";
+import { isActive, navGroups } from "@/components/admin/nav";
 import { AdminProvider, useAdmin } from "@/lib/admin/auth";
-
-const navGroups: { title?: string; items: { href: string; label: string; icon: string }[] }[] = [
-  {
-    items: [{ href: "/admin", label: "نظرة عامة", icon: "chart" }],
-  },
-  {
-    title: "الإدارة العامة",
-    items: [
-      { href: "/admin/analytics", label: "الإحصائيات والمراقبة", icon: "trending" },
-      { href: "/admin/settings", label: "إعدادات التطبيق", icon: "sparkles" },
-      { href: "/admin/settings/languages", label: "اللغات والترجمات", icon: "languages" },
-      { href: "/admin/settings/points", label: "النقاط والباقات", icon: "medal" },
-      { href: "/admin/settings/backups", label: "النسخ الاحتياطي", icon: "save" },
-      { href: "/admin/releases", label: "الإصدارات والمزايا", icon: "layers" },
-      { href: "/admin/security", label: "الأمان والسجلات", icon: "shield" },
-    ],
-  },
-  {
-    title: "المحتوى التعليمي",
-    items: [
-      { href: "/admin/years", label: "السنوات الدراسية", icon: "calendar" },
-      { href: "/admin/cycles", label: "الأسلاك التعليمية", icon: "layers" },
-      { href: "/admin/levels", label: "المستويات", icon: "layers" },
-      { href: "/admin/terms", label: "الدورات الدراسية", icon: "calendar" },
-      { href: "/admin/subjects", label: "المواد", icon: "book" },
-      { href: "/admin/skills", label: "المهارات", icon: "target" },
-      { href: "/admin/units", label: "الوحدات", icon: "list" },
-      { href: "/admin/lessons", label: "الدروس", icon: "book-open" },
-      { href: "/admin/experience", label: "تجربة الدرس التفاعلية", icon: "sparkles" },
-      { href: "/admin/import", label: "استيراد الكتب", icon: "save" },
-      { href: "/admin/questions", label: "بنك الأسئلة", icon: "medal" },
-      { href: "/admin/review", label: "المراجعة والاعتماد", icon: "check-circle" },
-      { href: "/admin/schedule", label: "الجدول الدراسي", icon: "calendar-days" },
-      { href: "/admin/content-stats", label: "إحصاءات المحتوى", icon: "chart" },
-    ],
-  },
-  {
-    title: "المستخدمون والحسابات",
-    items: [
-      { href: "/admin/users", label: "نظرة عامة", icon: "users" },
-      { href: "/admin/users/parents", label: "الآباء والأمهات", icon: "users" },
-      { href: "/admin/users/students", label: "الأطفال والتلاميذ", icon: "graduation" },
-      { href: "/admin/users/teachers", label: "الأساتذة", icon: "school" },
-      { href: "/admin/users/roles", label: "الأدوار والصلاحيات", icon: "shield" },
-      { href: "/admin/users/reports", label: "الحسابات المبلَّغ عنها", icon: "warning" },
-      { href: "/admin/users/support", label: "طلبات الدعم", icon: "message" },
-    ],
-  },
-  {
-    title: "منصة الأستاذ",
-    items: [
-      { href: "/admin/teacher-platform", label: "لوحة المتابعة", icon: "target" },
-      { href: "/admin/teacher-platform/classes", label: "الأقسام", icon: "layers" },
-      { href: "/admin/teacher-platform/attendance", label: "الحضور والغياب", icon: "calendar" },
-      { href: "/admin/teacher-platform/assessments", label: "التقييمات", icon: "medal" },
-      { href: "/admin/teacher-platform/reports", label: "التقارير المرسلة", icon: "send" },
-    ],
-  },
-  {
-    title: "الإشعارات والرسائل",
-    items: [
-      { href: "/admin/notifications", label: "الإعلانات والإشعارات", icon: "bell" },
-      { href: "/admin/notifications/templates", label: "قوالب الرسائل", icon: "mail" },
-    ],
-  },
-  {
-    title: "النظام",
-    items: [{ href: "/admin/audit", label: "سجل العمليات", icon: "shield" }],
-  },
-];
-
-function isActive(pathname: string, href: string) {
-  const path = pathname.replace(/\/+$/, "") || "/";
-  if (href === "/admin" || href === "/admin/users" || href === "/admin/teacher-platform") return path === href;
-  return path === href || path.startsWith(`${href}/`);
-}
 
 function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const pathname = usePathname();
   const { profile, signOut } = useAdmin();
 
   return (
-    <div className="flex h-full flex-col bg-brand text-white">
-      <div className="flex items-center justify-between px-5 pb-5 pt-6">
+    <div className="relative flex h-full flex-col overflow-hidden border-white/10 bg-[#0B0F14] text-exec-text lg:border-l">
+      <div
+        className="pointer-events-none absolute inset-x-0 top-0 h-44"
+        style={{ backgroundImage: "radial-gradient(360px 200px at 100% 0%, rgba(16,185,129,0.16), transparent 72%)" }}
+        aria-hidden
+      />
+      <div className="relative flex items-center justify-between px-5 pb-5 pt-6">
         <Wordmark tone="light" />
-        <span className="rounded-full border border-white/25 px-2 py-0.5 text-[10px] font-bold tracking-wide text-white/80">ADMIN</span>
+        <span className="rounded-md border border-exec-gold/35 bg-exec-gold/15 px-2 py-0.5 text-[10px] font-extrabold tracking-[0.14em] text-exec-gold">
+          ADMIN
+        </span>
       </div>
 
-      <nav className="flex-1 space-y-4 overflow-y-auto px-2 pb-4" aria-label="أقسام لوحة التحكم">
+      <nav className="relative flex-1 space-y-4 overflow-y-auto px-2 pb-4" aria-label="أقسام لوحة التحكم">
         {navGroups.map((group, gi) => (
           <div key={group.title ?? `group-${gi}`} className="space-y-0.5">
             {group.title ? (
-              <p className="px-3 pb-1 pt-2 text-[10px] font-bold uppercase tracking-wider text-white/40">{group.title}</p>
+              <p className="px-3 pb-1 pt-2 text-[10px] font-bold uppercase tracking-wider text-exec-dim">{group.title}</p>
             ) : null}
             {group.items.map((item) => {
               const active = isActive(pathname, item.href);
@@ -108,11 +43,20 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
                   href={item.href}
                   onClick={onNavigate}
                   aria-current={active ? "page" : undefined}
-                  className={`flex items-center gap-3 rounded-md px-3 py-2 text-[13px] font-semibold transition ${
-                    active ? "bg-white/12 text-white" : "text-white/70 hover:bg-white/8 hover:text-white"
+                  className={`group relative flex items-center gap-3 rounded-lg px-3 py-2 text-[13px] font-semibold transition ${
+                    active ? "bg-exec-accent/[0.12] text-white" : "text-exec-muted hover:bg-white/5 hover:text-exec-text"
                   }`}
                 >
-                  <Icon name={item.icon} className="h-[18px] w-[18px]" />
+                  {active ? (
+                    <span
+                      className="absolute inset-y-1.5 right-0 w-[3px] rounded-full bg-emerald-400 shadow-[0_0_10px_1px_rgba(16,185,129,0.7)]"
+                      aria-hidden
+                    />
+                  ) : null}
+                  <Icon
+                    name={item.icon}
+                    className={`h-[18px] w-[18px] transition ${active ? "text-emerald-300" : "text-exec-dim group-hover:text-exec-muted"}`}
+                  />
                   {item.label}
                 </Link>
               );
@@ -121,20 +65,22 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
         ))}
       </nav>
 
-      <div className="border-t border-white/15 p-3">
-        <div className="mb-2 flex items-center gap-2 px-1">
-          <span className="flex h-8 w-8 items-center justify-center rounded-full bg-white/15 text-[12px] font-bold">
+      <div className="relative border-t border-white/10 p-3">
+        <div className="mb-2 flex items-center gap-2 rounded-lg border border-white/10 bg-white/[0.03] p-2">
+          <span className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-emerald-400 via-emerald-500 to-cyan-500 text-[12px] font-extrabold text-[#04231a]">
             {(profile?.display_name ?? profile?.email ?? "A").slice(0, 1).toUpperCase()}
           </span>
           <div className="min-w-0">
-            <p className="truncate text-[12px] font-bold text-white">{profile?.display_name ?? "مالك التطبيق"}</p>
-            <p className="truncate text-[11px] text-white/60">{profile?.email}</p>
+            <p className="truncate text-[12px] font-bold text-exec-text">{profile?.display_name ?? "مالك التطبيق"}</p>
+            <p className="truncate text-[11px] text-exec-muted" dir="ltr">
+              {profile?.email}
+            </p>
           </div>
         </div>
         <button
           type="button"
           onClick={() => void signOut()}
-          className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-[12px] font-semibold text-white/70 transition hover:bg-white/10 hover:text-white"
+          className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-[12px] font-semibold text-exec-muted transition hover:bg-red-500/10 hover:text-red-300"
         >
           <Icon name="logout" className="h-4 w-4" />
           تسجيل الخروج
@@ -147,12 +93,26 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
 function Shell({ children }: { children: React.ReactNode }) {
   const { profile, sessionEmail, loading, error, reload, signOut } = useAdmin();
   const [drawer, setDrawer] = useState(false);
+  const [palette, setPalette] = useState(false);
   const pathname = usePathname();
   const isGate = pathname.replace(/\/+$/, "") === "/admin/gate";
+  const isDashboard = pathname.replace(/\/+$/, "") === "/admin";
 
   useEffect(() => {
     setDrawer(false);
   }, [pathname]);
+
+  useEffect(() => {
+    if (!profile) return;
+    const onKey = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setPalette((open) => !open);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [profile]);
 
   if (isGate) return <>{children}</>;
 
@@ -218,14 +178,14 @@ function Shell({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="min-h-dvh bg-surface-low lg:flex">
+    <div className={`min-h-dvh lg:flex ${isDashboard ? "admin-exec" : "bg-surface-low"}`}>
       <aside className="sticky top-0 hidden h-dvh w-64 shrink-0 lg:block">
         <Sidebar />
       </aside>
 
       {drawer ? (
         <div className="fixed inset-0 z-40 lg:hidden" role="presentation">
-          <button type="button" aria-label="إغلاق القائمة" className="absolute inset-0 bg-ink/50" onClick={() => setDrawer(false)} />
+          <button type="button" aria-label="إغلاق القائمة" className="absolute inset-0 bg-ink/60 backdrop-blur-sm" onClick={() => setDrawer(false)} />
           <div className="absolute inset-y-0 right-0 w-72 shadow-float">
             <Sidebar onNavigate={() => setDrawer(false)} />
           </div>
@@ -233,18 +193,27 @@ function Shell({ children }: { children: React.ReactNode }) {
       ) : null}
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex items-center justify-between gap-3 border-b border-surface-high bg-white/95 px-4 py-3 backdrop-blur lg:hidden">
-          <button type="button" onClick={() => setDrawer(true)} aria-label="فتح القائمة" className="rounded-md border border-surface-high p-2 text-brand">
-            <Icon name="list" className="h-5 w-5" />
-          </button>
-          <Wordmark />
-          <Link href="/parent" className="rounded-md p-2 text-outline" aria-label="العودة إلى التطبيق">
-            <Icon name="home" className="h-5 w-5" />
-          </Link>
-        </header>
+        {isDashboard ? (
+          <AdminTopBar onSearch={() => setPalette(true)} />
+        ) : (
+          <header className="sticky top-0 z-30 flex items-center justify-between gap-3 border-b border-surface-high bg-white/95 px-4 py-3 backdrop-blur lg:hidden">
+            <button type="button" onClick={() => setDrawer(true)} aria-label="فتح القائمة" className="rounded-md border border-surface-high p-2 text-brand">
+              <Icon name="list" className="h-5 w-5" />
+            </button>
+            <Wordmark />
+            <Link href="/parent" className="rounded-md p-2 text-outline" aria-label="العودة إلى التطبيق">
+              <Icon name="home" className="h-5 w-5" />
+            </Link>
+          </header>
+        )}
 
-        <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-5 sm:px-6 sm:py-7">{children}</main>
+        <main className={isDashboard ? "w-full flex-1 pb-24 lg:pb-10" : "mx-auto w-full max-w-6xl flex-1 px-4 py-5 sm:px-6 sm:py-7"}>
+          {children}
+        </main>
       </div>
+
+      {isDashboard ? <AdminMobileNav onMore={() => setDrawer(true)} /> : null}
+      <AdminCommandPalette open={palette} onClose={() => setPalette(false)} />
     </div>
   );
 }

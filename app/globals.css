@@ -366,7 +366,99 @@
   }
 }
 
+/* Admin "Dark Executive" theme: charcoal ground, glass panels, emerald accent.
+   Scoped to the admin dashboard shell so the rest of the panel keeps its light theme. */
+.admin-exec {
+  background-color: #0d1117;
+  background-image:
+    radial-gradient(900px 420px at 100% -12%, rgba(16, 185, 129, 0.16), transparent 60%),
+    radial-gradient(760px 420px at -10% 0%, rgba(103, 232, 249, 0.07), transparent 58%),
+    radial-gradient(700px 520px at 50% 120%, rgba(16, 185, 129, 0.06), transparent 60%);
+  color: #e6edf3;
+}
+
+.exec-card {
+  border-radius: 20px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background-image: linear-gradient(158deg, rgba(28, 36, 48, 0.92), rgba(22, 27, 34, 0.96));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 18px 38px -32px rgba(0, 0, 0, 0.95);
+}
+
+.exec-card-link {
+  transition:
+    border-color 180ms ease-out,
+    transform 180ms ease-out;
+}
+
+.exec-card-link:hover {
+  border-color: rgba(16, 185, 129, 0.42);
+}
+
+.exec-card-link:focus-visible {
+  outline: 2px solid #34d399;
+  outline-offset: 3px;
+}
+
+@media (hover: hover) {
+  .exec-card-link:hover {
+    transform: translateY(-2px);
+  }
+}
+
+.exec-primary {
+  color: #04231a;
+  background-image: linear-gradient(140deg, #34d399 0%, #10b981 52%, #0ea372 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.35),
+    0 12px 26px -16px rgba(16, 185, 129, 0.7);
+}
+
+.exec-primary:hover {
+  background-image: linear-gradient(140deg, #4ade80 0%, #14c48a 52%, #10b981 100%);
+}
+
+.exec-pill {
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background-color: rgba(255, 255, 255, 0.04);
+}
+
+.exec-pill:hover {
+  border-color: rgba(16, 185, 129, 0.45);
+  background-color: rgba(16, 185, 129, 0.1);
+}
+
+.exec-tile-illustration {
+  background-image:
+    radial-gradient(120% 100% at 20% 0%, rgba(255, 255, 255, 0.22), transparent 55%),
+    linear-gradient(150deg, rgba(16, 185, 129, 0.9), rgba(11, 122, 91, 0.95));
+}
+
+@keyframes exec-glow {
+  0%,
+  100% {
+    opacity: 0.55;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.95;
+    transform: scale(1.06);
+  }
+}
+
+.exec-glow {
+  animation: exec-glow 5.5s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .exec-glow {
+    animation: none;
+  }
+}
+
 @media print {
+
   * {
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
