@@ -2,10 +2,12 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Icon } from "@/components/icon";
 import { Logo } from "@/components/logo";
 import { Skeleton, cn } from "@/components/ui";
+import { AccountOnboarding } from "@/components/platform/account-onboarding";
+import { supabase, supabaseConfigured } from "@/lib/supabase";
 import { useAuth } from "@/lib/auth/session";
 import type { PlatformRole } from "@/lib/auth/types";
 
@@ -85,6 +87,18 @@ export function PlatformAccountGate({
 }) {
   const router = useRouter();
   const { state, account, accountLoading, accountError, reloadAccount, signOut } = useAuth();
+  const [email, setEmail] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (state !== "signed-in" || account || !supabaseConfigured) return;
+    let alive = true;
+    void supabase.auth.getUser().then(({ data }) => {
+      if (alive) setEmail(data.user?.email ?? null);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [state, account]);
 
   useEffect(() => {
     if (state === "signed-out") {
@@ -161,23 +175,11 @@ export function PlatformAccountGate({
   if (!account) {
     return (
       <Shell>
-        <Panel
-          icon="user"
-          title="لا يوجد حساب منصة لهذا المستخدم"
-          body="الحساب مسجّل في المصادقة لكنه غير مرتبط بأي منصة. اطلب من الإدارة ربطه، أو أنشئ حساباً جديداً."
-          actions={
-            <>
-              <Link
-                href={role === "teacher" ? "/teacher/signup" : "/parent/signup"}
-                className="btn-primary w-full"
-              >
-                إنشاء حساب جديد
-              </Link>
-              <button type="button" onClick={() => void signOut()} className="btn-secondary w-full">
-                تسجيل الخروج
-              </button>
-            </>
-          }
+        <AccountOnboarding
+          role={role}
+          email={email}
+          onClaimed={reloadAccount}
+          onSignOut={signOut}
         />
       </Shell>
     );

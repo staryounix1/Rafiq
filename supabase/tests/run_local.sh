@@ -134,6 +134,9 @@ echo "p8_units_entries.sql: passed"
 "${PSQL[@]}" -d rafiq -f "$ROOT/supabase/tests/p9_student_code_login.sql"
 echo "p9_student_code_login.sql: passed"
 
+"${PSQL[@]}" -d rafiq -f "$ROOT/supabase/tests/p10_orphan_accounts.sql"
+echo "p10_orphan_accounts.sql: passed"
+
 # Rollback smoke: 0016_down restores the 0013 + 0014 shape, and 0016 re-applies.
 cat > "$WORK/rollback_check_0016.sql" <<'SQL'
 do $$
@@ -399,6 +402,57 @@ end $$;
 SQL
 "${PSQL[@]}" -d rafiq -f "$WORK/reapply_check_0022.sql"
 echo "rollback/0022_down.sql: passed"
+
+# 0023 rollback: the three public functions go, every linked row and the audit log stay.
+"${PSQL[@]}" -d rafiq -f "$ROOT/supabase/rollback/0023_down.sql"
+
+cat > "$WORK/rollback_check_0023.sql" <<'SQL'
+do $$
+begin
+  if to_regprocedure('rafiq.admin_orphan_accounts()') is not null then
+    raise exception '0023_down kept admin_orphan_accounts';
+  end if;
+  if to_regprocedure('rafiq.admin_link_orphan_account(uuid, text, text, uuid, uuid)') is not null then
+    raise exception '0023_down kept admin_link_orphan_account';
+  end if;
+  if to_regprocedure('rafiq.claim_platform_account(text, text, uuid)') is not null then
+    raise exception '0023_down kept claim_platform_account';
+  end if;
+  if to_regprocedure('rafiq.orphan_insert_account(uuid, text, text, text, uuid, uuid, text)') is not null then
+    raise exception '0023_down kept an internal helper';
+  end if;
+  if not exists (
+    select 1 from rafiq.student_accounts
+    where auth_user_id = 'ca000000-0000-0000-0000-0000000000b2'
+  ) then
+    raise exception '0023_down removed a linked student row';
+  end if;
+  if (select count(*) from rafiq.orphan_links) < 4 then
+    raise exception '0023_down removed the audit log rows';
+  end if;
+  raise notice 'ok: 0023_down drops the functions and keeps the rows';
+end $$;
+SQL
+"${PSQL[@]}" -d rafiq -f "$WORK/rollback_check_0023.sql"
+
+"${PSQL[@]}" -d rafiq -f "$ROOT/supabase/migrations/0023_orphan_accounts.sql" >/dev/null
+
+cat > "$WORK/reapply_check_0023.sql" <<'SQL'
+do $$
+begin
+  if to_regprocedure('rafiq.admin_orphan_accounts()') is null
+     or to_regprocedure('rafiq.admin_link_orphan_account(uuid, text, text, uuid, uuid)') is null
+     or to_regprocedure('rafiq.claim_platform_account(text, text, uuid)') is null then
+    raise exception '0023 did not re-apply';
+  end if;
+  if has_function_privilege('anon', 'rafiq.claim_platform_account(text, text, uuid)', 'execute') then
+    raise exception 're-applied 0023 exposed claim_platform_account to anon';
+  end if;
+  raise notice 'ok: 0023 re-applies with the same grants';
+end $$;
+SQL
+"${PSQL[@]}" -d rafiq -f "$WORK/reapply_check_0023.sql"
+echo "rollback/0023_down.sql: passed"
 
 # 0021 rests on the 0020 ladder: it seeds subjects onto those levels, so its
 # rollback has to run before 0020's. It removes exactly what 0021 created and

@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Icon } from "@/components/icon";
 import { PageHead, Panel, Spinner } from "@/components/admin/ui";
 import { supabase, supabaseConfigured } from "@/lib/supabase";
+import { OrphanAccounts } from "@/components/admin/orphan-accounts";
 
 const sections = [
   { href: "/admin/users/parents", label: "الآباء والأمهات", icon: "users", desc: "الحسابات، البحث، التفعيل والتعطيل." },
@@ -20,29 +21,31 @@ type Counts = { parents: number; students: number; teachers: number; suspended: 
 export default function UsersOverviewPage() {
   const [counts, setCounts] = useState<Counts | null>(null);
 
-  useEffect(() => {
+  const loadCounts = useCallback(async () => {
     if (!supabaseConfigured) return;
-    (async () => {
-      const [p, s, t, r, k] = await Promise.all([
-        supabase.from("parent_accounts").select("status"),
-        supabase.from("student_accounts").select("status,parent_id"),
-        supabase.from("teacher_accounts").select("status"),
-        supabase.from("account_reports").select("status"),
-        supabase.from("support_tickets").select("status"),
-      ]);
-      const parentRows = p.data ?? [];
-      const studentRows = s.data ?? [];
-      const teacherRows = t.data ?? [];
-      setCounts({
-        parents: parentRows.length,
-        students: studentRows.length,
-        teachers: teacherRows.length,
-        suspended: [...parentRows, ...studentRows, ...teacherRows].filter((x: any) => x.status === "suspended").length,
-        reports: (r.data ?? []).filter((x: any) => x.status === "open" || x.status === "reviewing").length,
-        tickets: (k.data ?? []).filter((x: any) => x.status !== "closed").length,
-      });
-    })();
+    const [p, s, t, r, k] = await Promise.all([
+      supabase.from("parent_accounts").select("status"),
+      supabase.from("student_accounts").select("status,parent_id"),
+      supabase.from("teacher_accounts").select("status"),
+      supabase.from("account_reports").select("status"),
+      supabase.from("support_tickets").select("status"),
+    ]);
+    const parentRows = p.data ?? [];
+    const studentRows = s.data ?? [];
+    const teacherRows = t.data ?? [];
+    setCounts({
+      parents: parentRows.length,
+      students: studentRows.length,
+      teachers: teacherRows.length,
+      suspended: [...parentRows, ...studentRows, ...teacherRows].filter((x: any) => x.status === "suspended").length,
+      reports: (r.data ?? []).filter((x: any) => x.status === "open" || x.status === "reviewing").length,
+      tickets: (k.data ?? []).filter((x: any) => x.status !== "closed").length,
+    });
   }, []);
+
+  useEffect(() => {
+    void loadCounts();
+  }, [loadCounts]);
 
   return (
     <div className="space-y-4">
@@ -73,6 +76,8 @@ export default function UsersOverviewPage() {
           ))}
         </div>
       )}
+
+      <OrphanAccounts onLinked={() => void loadCounts()} />
 
       <Panel title="أقسام الإدارة">
         <div className="grid gap-3 p-4 sm:grid-cols-2">
