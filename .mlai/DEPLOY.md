@@ -30,9 +30,22 @@ Version lives in two places and must stay in step: `package.json` (`version`),
 Then download the asset again and compare its SHA-256 with the local file.
 
 ## Database
-Migrations are **not** applied automatically. `supabase/migrations/0001–0021` and
-`supabase/rollback/` are applied by hand after approval; verify locally first with
-`bash supabase/tests/run_local.sh` (throwaway PostgreSQL, 176 assertions).
+Migrations are **not** applied automatically; `supabase/migrations/0001–0023` and
+`supabase/rollback/` are applied by hand after approval. Verify locally first with
+`bash supabase/tests/run_local.sh` (throwaway PostgreSQL, 23 test files).
+
+Applied on Staging (project `Rafiq`, ref `jecwpyefycilzsdwannv`, connected from
+`$STAGING_SUPABASE_URL`): `0001–0023`. Confirm a migration is in place before building UI
+behind it, e.g. `select to_regclass('rafiq.orphan_links')`.
+
+`$STAGING_SUPABASE_URL` is the project's https URL, not a Postgres connection string, so
+`psql "$STAGING_SUPABASE_URL"` falls back to a local socket and fails. Apply a migration
+with the Management API instead:
+`jq -Rs '{query: .}' supabase/migrations/00NN_x.sql > /tmp/q.json` then
+`curl -X POST https://api.supabase.com/v1/projects/jecwpyefycilzsdwannv/database/query -H "Authorization: Bearer $STAGING_SUPABASE_ACCESS_TOKEN" -H "Content-Type: application/json" --data-binary @/tmp/q.json`.
+PostgREST caches the schema: run `notify pgrst, 'reload schema'` after DDL, or the new
+functions answer `PGRST202` ("no matches were found in the schema cache"). The app's
+client sets `db.schema = "rafiq"`, so REST probes need the `Content-Profile: rafiq` header.
 
 ## Preview routes (design only, fixture data)
 `/junior-preview`, `/explorer-preview?screen=home|lessons|station|quiz|profile`,
