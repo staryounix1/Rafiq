@@ -97,6 +97,10 @@ function Shell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const isGate = pathname.replace(/\/+$/, "") === "/admin/gate";
   const isDashboard = pathname.replace(/\/+$/, "") === "/admin";
+  // The lesson studio is written for the same dark shell as the dashboard:
+  // its three columns need the full width and the exec top bar.
+  const isStudio = pathname.startsWith("/admin/lessons/new");
+  const isExec = isDashboard || isStudio;
 
   useEffect(() => {
     setDrawer(false);
@@ -178,7 +182,7 @@ function Shell({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className={`min-h-dvh lg:flex ${isDashboard ? "admin-exec" : "bg-surface-low"}`}>
+    <div className={`min-h-dvh lg:flex ${isExec ? "admin-exec" : "bg-surface-low"}`}>
       <aside className="sticky top-0 hidden h-dvh w-64 shrink-0 lg:block">
         <Sidebar />
       </aside>
@@ -193,7 +197,7 @@ function Shell({ children }: { children: React.ReactNode }) {
       ) : null}
 
       <div className="flex min-w-0 flex-1 flex-col">
-        {isDashboard ? (
+        {isExec ? (
           <AdminTopBar onSearch={() => setPalette(true)} />
         ) : (
           <header className="sticky top-0 z-30 flex items-center justify-between gap-3 border-b border-surface-high bg-white/95 px-4 py-3 backdrop-blur lg:hidden">
@@ -207,12 +211,12 @@ function Shell({ children }: { children: React.ReactNode }) {
           </header>
         )}
 
-        <main className={isDashboard ? "w-full flex-1 pb-24 lg:pb-10" : "mx-auto w-full max-w-6xl flex-1 px-4 py-5 sm:px-6 sm:py-7"}>
+        <main className={isExec ? "w-full flex-1 pb-24 lg:pb-10" : "mx-auto w-full max-w-6xl flex-1 px-4 py-5 sm:px-6 sm:py-7"}>
           {children}
         </main>
       </div>
 
-      {isDashboard ? <AdminMobileNav onMore={() => setDrawer(true)} /> : null}
+      {isExec ? <AdminMobileNav onMore={() => setDrawer(true)} /> : null}
       <AdminCommandPalette open={palette} onClose={() => setPalette(false)} />
     </div>
   );

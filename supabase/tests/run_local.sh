@@ -137,6 +137,12 @@ echo "p9_student_code_login.sql: passed"
 "${PSQL[@]}" -d rafiq -f "$ROOT/supabase/tests/p10_orphan_accounts.sql"
 echo "p10_orphan_accounts.sql: passed"
 
+"${PSQL[@]}" -d rafiq -f "$ROOT/supabase/tests/p11_lesson_plan.sql"
+echo "p11_lesson_plan.sql: passed"
+
+"${PSQL[@]}" -d rafiq -f "$ROOT/supabase/tests/p12_child_next_lesson.sql"
+echo "p12_child_next_lesson.sql: passed"
+
 # Rollback smoke: 0016_down restores the 0013 + 0014 shape, and 0016 re-applies.
 cat > "$WORK/rollback_check_0016.sql" <<'SQL'
 do $$
@@ -778,3 +784,39 @@ SQL
 "${PSQL[@]}" -d rafiq -f "$WORK/idempotent_check_0021.sql"
 echo "migration/0021_units_entries.sql: re-applies idempotently"
 
+
+# Rollback smoke: 0024_down drops the editorial plan and its guard; 0024 re-applies.
+cat > "$WORK/rollback_check_0024.sql" <<'SQL'
+do $$
+begin
+  if exists (
+    select 1 from information_schema.columns
+    where table_schema = 'rafiq' and table_name = 'lessons' and column_name = 'plan'
+  ) then
+    raise exception 'rollback left lessons.plan in place';
+  end if;
+  if exists (select 1 from pg_constraint where conname = 'lessons_plan_is_object') then
+    raise exception 'rollback left the plan shape guard in place';
+  end if;
+  raise notice 'ok: 0024_down removes the editorial plan';
+end $$;
+SQL
+"${PSQL[@]}" -d rafiq -f "$ROOT/supabase/rollback/0024_down.sql"
+"${PSQL[@]}" -d rafiq -f "$WORK/rollback_check_0024.sql"
+"${PSQL[@]}" -d rafiq -f "$ROOT/supabase/migrations/0024_lesson_plan.sql"
+echo "rollback/0024_down.sql: passed"
+
+# Rollback smoke: 0025_down drops the next-lesson lookup; 0025 re-applies.
+cat > "$WORK/rollback_check_0025.sql" <<'SQL'
+do $$
+begin
+  if to_regprocedure('rafiq.child_next_lesson(uuid)') is not null then
+    raise exception 'rollback left child_next_lesson in place';
+  end if;
+  raise notice 'ok: 0025_down removes the next-lesson lookup';
+end $$;
+SQL
+"${PSQL[@]}" -d rafiq -f "$ROOT/supabase/rollback/0025_down.sql"
+"${PSQL[@]}" -d rafiq -f "$WORK/rollback_check_0025.sql"
+"${PSQL[@]}" -d rafiq -f "$ROOT/supabase/migrations/0025_child_next_lesson.sql"
+echo "rollback/0025_down.sql: passed"

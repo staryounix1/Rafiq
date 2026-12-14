@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Donut } from "@/components/charts";
 import { Icon } from "@/components/icon";
 import { PrintButton } from "@/components/print-button";
@@ -33,6 +33,15 @@ export default function ReportsPage() {
   const [picked, setPicked] = useState<string | null>(null);
   const active = rows.find((r) => r.id === picked) ?? rows[0];
   const { subjects, activity, state, error, reload } = useChildInsights(active?.id);
+
+  // The parent home links here with ?child=<id>; read it after mount so the
+  // static export needs no Suspense boundary for useSearchParams.
+  useEffect(() => {
+    const child = new URLSearchParams(window.location.search).get("child");
+    if (child && child !== picked) setPicked(child);
+    // Only the first render reads the address bar; later taps pick in place.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const scoped = activity.filter((a) => inPeriod(a.updated_at, period));
   const avg =

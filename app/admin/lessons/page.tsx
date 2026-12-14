@@ -301,9 +301,18 @@ export default function LessonsPage() {
         title="الدروس"
         sub="المحرر الكامل: إنشاء، تعديل، نسخ، نشر، وإصدارات قابلة للاسترجاع."
         action={
-          <Btn icon="plus" onClick={openCreate}>
-            درس جديد
-          </Btn>
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              href="/admin/lessons/new"
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-brand/40 bg-brand-tint px-3 text-[12.5px] font-bold text-brand transition hover:bg-brand/10"
+            >
+              <Icon name="sparkles" size={15} />
+              المحرر الحي
+            </Link>
+            <Btn icon="plus" onClick={openCreate}>
+              درس جديد
+            </Btn>
+          </div>
         }
       />
 

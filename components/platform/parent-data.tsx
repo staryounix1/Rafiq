@@ -74,6 +74,13 @@ export function relativeTime(iso: string | null): string {
   return new Date(iso).toLocaleDateString("ar", { day: "numeric", month: "long" });
 }
 
+// Session-only caches keyed by child id: the first visit to a child fetches, and
+// switching back to one already seen is instant with no network call. A reload()
+// drops the entry so the retry button still reaches the database.
+type InsightsSnapshot = { subjects: ChildSubject[]; activity: ChildActivity[] };
+const insightsCache = new Map<string, InsightsSnapshot>();
+const nextLessonCache = new Map<string, ChildNextLesson | null>();
+
 export function useParentChildren() {
   const [rows, setRows] = useState<ChildOverview[]>([]);
   const [state, setState] = useState<DataState>("loading");
@@ -112,7 +119,7 @@ export function useChildInsights(childId: string | null | undefined) {
   const [state, setState] = useState<DataState>("loading");
   const [error, setError] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (force = false) => {
     if (!supabaseConfigured) {
       setState("error");
       setError("قاعدة البيانات غير مهيأة في هذا الإصدار.");
@@ -122,6 +129,18 @@ export function useChildInsights(childId: string | null | undefined) {
       setState("empty");
       return;
     }
+    if (!force) {
+      const cached = insightsCache.get(childId);
+      if (cached) {
+        setSubjects(cached.subjects);
+        setActivity(cached.activity);
+        setError(null);
+        setState(cached.subjects.length || cached.activity.length ? "ready" : "empty");
+        return;
+      }
+    }
+    setSubjects([]);
+    setActivity([]);
     setState("loading");
     const [subjectsRes, activityRes] = await Promise.all([
       supabase.rpc("child_subject_progress", { p_child_id: childId }),
@@ -136,6 +155,7 @@ export function useChildInsights(childId: string | null | undefined) {
     }
     const nextSubjects = (subjectsRes.data ?? []) as ChildSubject[];
     const nextActivity = (activityRes.data ?? []) as ChildActivity[];
+    insightsCache.set(childId, { subjects: nextSubjects, activity: nextActivity });
     setSubjects(nextSubjects);
     setActivity(nextActivity);
     setError(null);
@@ -146,7 +166,71 @@ export function useChildInsights(childId: string | null | undefined) {
     void load();
   }, [load]);
 
-  return { subjects, activity, state, error, reload: load };
+  const reload = useCallback(async () => {
+    if (childId) insightsCache.delete(childId);
+    await load(true);
+  }, [childId, load]);
+
+  return { subjects, activity, state, error, reload };
+}
+
+export type ChildNextLesson = {
+  lesson_id: string;
+  lesson_title: string;
+  subject_name: string;
+  unit_name: string;
+  duration: number;
+};
+
+export function useChildNextLesson(childId: string | null | undefined) {
+  const [lesson, setLesson] = useState<ChildNextLesson | null>(null);
+  const [state, setState] = useState<DataState>("loading");
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(async (force = false) => {
+    if (!supabaseConfigured) {
+      setState("error");
+      setError("قاعدة البيانات غير مهيأة في هذا الإصدار.");
+      return;
+    }
+    if (!childId) {
+      setLesson(null);
+      setState("empty");
+      return;
+    }
+    if (!force && nextLessonCache.has(childId)) {
+      const cached = nextLessonCache.get(childId) ?? null;
+      setLesson(cached);
+      setError(null);
+      setState(cached ? "ready" : "empty");
+      return;
+    }
+    setLesson(null);
+    setState("loading");
+    const { data, error: rpcError } = await supabase.rpc("child_next_lesson", { p_child_id: childId });
+    if (rpcError) {
+      setLesson(null);
+      setState("error");
+      setError(mapParentError(rpcError.message));
+      return;
+    }
+    const row = ((data ?? []) as ChildNextLesson[])[0] ?? null;
+    nextLessonCache.set(childId, row);
+    setLesson(row);
+    setError(null);
+    setState(row ? "ready" : "empty");
+  }, [childId]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const reload = useCallback(async () => {
+    if (childId) nextLessonCache.delete(childId);
+    await load(true);
+  }, [childId, load]);
+
+  return { lesson, state, error, reload };
 }
 
 export function DataError({ message, onRetry }: { message: string; onRetry: () => void }) {
