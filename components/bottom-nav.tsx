@@ -10,11 +10,14 @@ import { cn } from "./ui";
 export function BottomNav({
   role,
   variant = "default",
+  activeHref,
 }: {
   role: "parent" | "teacher" | "student";
   variant?: "default" | "warm";
+  activeHref?: string;
 }) {
   const pathname = usePathname();
+  const currentPath = activeHref ?? pathname;
   const explorerChrome = useExplorerChromeActive();
   const items = navConfig[role];
   const warm = variant === "warm";
@@ -28,8 +31,8 @@ export function BottomNav({
         {items.map((item) => {
           const active =
             item.href === `/${role}`
-              ? pathname === item.href
-              : pathname === item.href || pathname.startsWith(item.href + "/");
+              ? currentPath === item.href
+              : currentPath === item.href || currentPath.startsWith(item.href + "/");
           return (
             <li key={item.href} className="flex-1">
               <Link
