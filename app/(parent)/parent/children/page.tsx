@@ -1,45 +1,29 @@
 "use client";
 
-import { Icon } from "@/components/icon";
-import { TopBar } from "@/components/top-bar";
-import { Screen, SectionHead } from "@/components/ui";
-import { LinkedChildren } from "@/components/platform/linked-children";
-import { useAuth } from "@/lib/auth/session";
+import { useMemo, useState } from "react";
+import { useParentChildren } from "@/components/platform/parent-data";
+import { ChildActionsProvider } from "@/components/platform/parent-child-actions";
+import { ChildrenScreen } from "@/components/platform/parent-children-screen";
 
 export default function ParentChildrenPage() {
-  const { account } = useAuth();
-  const firstName = account?.name?.split(" ")[0] ?? "ولي الأمر";
+  const { rows, state, error, reload } = useParentChildren();
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+
+  const activeId = useMemo(
+    () => rows.find((row) => row.id === selectedId)?.id ?? rows[0]?.id ?? null,
+    [rows, selectedId],
+  );
 
   return (
-    <Screen>
-      <TopBar
-        title="الأبناء"
-        sub="حساب واحد لكل أفراد الأسرة"
-        back="/parent"
-        action={
-          <span className="flex h-10 w-10 items-center justify-center rounded-full bg-brand-soft text-brand">
-            <Icon name="users" size={19} />
-          </span>
-        }
+    <ChildActionsProvider onChange={reload}>
+      <ChildrenScreen
+        rows={rows}
+        state={state}
+        error={error}
+        reload={reload}
+        activeId={activeId}
+        onSelect={setSelectedId}
       />
-      <main className="flex-1 px-5 pb-8 pt-4">
-        <div className="rounded-xl bg-brand px-4 py-4 text-white">
-          <div className="flex items-center gap-3">
-            <span className="flex h-9 w-9 items-center justify-center rounded-full bg-white/15 font-display text-[13px] font-semibold">
-              {firstName.slice(0, 1)}
-            </span>
-            <div className="min-w-0 flex-1">
-              <p className="font-display text-[15px] font-semibold">حساب {firstName}</p>
-              <p className="truncate text-[11px] text-white/80" dir="ltr">
-                {account?.email ?? ""}
-              </p>
-            </div>
-          </div>
-        </div>
-
-        <SectionHead title="الأبناء وحساباتهم" action="بيانات حقيقية" />
-        <LinkedChildren />
-      </main>
-    </Screen>
+    </ChildActionsProvider>
   );
 }
