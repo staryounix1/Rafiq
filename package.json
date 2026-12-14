@@ -1,7 +1,7 @@
 {
   "name": "rafiq",
   "private": true,
-  "version": "1.9.7",
+  "version": "1.9.8",
   "scripts": {
     "dev": "next dev",
     "build": "next build",
