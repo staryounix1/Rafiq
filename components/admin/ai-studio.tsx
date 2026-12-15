@@ -461,7 +461,7 @@ export function AiStudio({ preview = false }: { preview?: boolean }) {
           {settingsOpen && (
             <div id="ai-settings-panel" className="space-y-3 border-t border-white/10 p-3">
               <div>
-                <p className="mb-1.5 text-xs text-exec-dim">النموذج</p>
+                <p className="mb-1.5 text-xs text-exec-muted">النموذج</p>
                 <div className="grid gap-1.5 sm:grid-cols-2">
                   {AI_MODELS.map((m) => (
                     <button
@@ -479,7 +479,7 @@ export function AiStudio({ preview = false }: { preview?: boolean }) {
                 </div>
               </div>
               <div>
-                <label htmlFor="ai-api-key" className="mb-1 block text-xs text-exec-dim">
+                <label htmlFor="ai-api-key" className="mb-1 block text-xs text-exec-muted">
                   مفتاح OpenAI (API Key)
                 </label>
                 <div className="flex items-stretch gap-1.5">

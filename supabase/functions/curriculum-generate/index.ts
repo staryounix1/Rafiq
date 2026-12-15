@@ -36,10 +36,17 @@ const DEFAULT_MODEL: Model = "gpt-4o-mini";
 const QUOTA_MESSAGE = "انتهت صلاحية أو رصيد هذا المفتاح (429 Quota Exhausted). يرجى إدخال مفتاح جديد في الإعدادات.";
 const INVALID_KEY_MESSAGE = "المفتاح المدخل غير صالح (401 Unauthorized). يرجى التحقق منه أو إدخال مفتاح جديد في الإعدادات.";
 
+// OpenAI answers a key it will not accept with a status code; each code maps to
+// the Arabic guidance the studio shows, so the admin knows which fix to apply.
+const KEY_GUIDANCE: Record<number, string> = {
+  401: INVALID_KEY_MESSAGE,
+  403: INVALID_KEY_MESSAGE,
+  429: QUOTA_MESSAGE,
+};
+
 function keyErrorMessage(status: number, detail: string): string {
-  if (status === 429) return `${QUOTA_MESSAGE} — ${detail}`;
-  if (status === 401 || status === 403) return `${INVALID_KEY_MESSAGE} — ${detail}`;
-  return detail;
+  const guidance = KEY_GUIDANCE[status];
+  return guidance ? `${guidance} — ${detail}` : detail;
 }
 
 interface GenerateRequest {
