@@ -102,7 +102,9 @@ function Shell({ children }: { children: React.ReactNode }) {
   const isStudio = pathname.startsWith("/admin/lessons/new");
   // The lessons list shares the studio's dark identity so the two screens match.
   const isLessonList = ["/admin/lessons", "/admin/units"].includes(pathname.replace(/\/+$/, ""));
-  const isExec = isDashboard || isStudio || isLessonList;
+  // The AI curriculum studio uses the same three-column exec shell.
+  const isAiStudio = pathname.startsWith("/admin/curriculum/ai-studio");
+  const isExec = isDashboard || isStudio || isLessonList || isAiStudio;
 
   useEffect(() => {
     setDrawer(false);
