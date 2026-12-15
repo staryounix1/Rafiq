@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { validateCurriculumBundle, type AuditResult } from "@/lib/curriculum/validator";
 import type { CurriculumBundle } from "@/lib/curriculum/validator";
@@ -14,10 +14,26 @@ type SubjectRow = { id: string; name: string; level_id: string; sort: number };
 type UnitRow = { id: string; title: string; entry: string | null; subject_id: string; sort: number };
 
 const PRESETS = [
-  { id: "hifz", label: "حفظ" },
-  { id: "mantiq", label: "منطق" },
-  { id: "qissa", label: "قصة" },
+  { id: "hifz", icon: "🎙️", label: "حفظ وتسميع", hint: "قرآن، أناشيد، قراءة" },
+  { id: "mantiq", icon: "📐", label: "منطق وبناء المفاهيم", hint: "رياضيات، علوم" },
+  { id: "qissa", icon: "📖", label: "قصة واستكشاف", hint: "اجتماعيات، حكاية" },
 ];
+
+const PIPELINE_STEPS = [
+  "استخراج المصدر",
+  "التحليل الديداكتيكي",
+  "صياغة الأهداف",
+  "الهندسة البيداغوجية",
+  "التدقيق والمطابقة",
+];
+
+const MAX_UPLOAD_BYTES = 4 * 1024 * 1024;
+
+type SourceFile = { name: string; mime: string; base64: string; bytes: number };
+
+function isTextFile(file: File) {
+  return file.type.startsWith("text/") || /\.(txt|md|markdown|csv|json)$/i.test(file.name);
+}
 
 const BENCH_SOURCE = `سورة الفاتحة
 بسم الله الرحمن الرحيم
@@ -92,8 +108,23 @@ const MOCK_BUNDLE: CurriculumBundle = {
 type GenState =
   | { phase: "idle" }
   | { phase: "loading" }
-  | { phase: "error"; message: string }
-  | { phase: "done"; mode: "openai" | "mock"; bundle: CurriculumBundle; audit: AuditResult };
+  | { phase: "error"; message: string; keyProblem?: boolean }
+  | { phase: "done"; mode: "openai" | "mock"; model?: string; bundle: CurriculumBundle; audit: AuditResult };
+
+// The admin's own key lives in this browser only; it overrides the project
+// secret so an exhausted key is replaced here instead of by a redeploy.
+const KEY_STORAGE = "rafiq_admin_openai_key";
+
+const AI_MODELS = [
+  { id: "gpt-4o-mini", icon: "⚡", label: "gpt-4o-mini", hint: "سريع واقتصادي — ابتدائي وإعدادي" },
+  { id: "gpt-4o", icon: "🧠", label: "gpt-4o", hint: "أقصى دقة وذكاء — الثانوي والباكالوريا" },
+] as const;
+
+type AiModel = (typeof AI_MODELS)[number]["id"];
+
+function isKeyProblem(message: string): boolean {
+  return /429|401|403|quota|exhausted|invalid.*key|api key|المفتاح المدخل غير صالح|انتهت صلاحية/.test(message);
+}
 
 export function AiStudio({ preview = false }: { preview?: boolean }) {
   const [cycles, setCycles] = useState<CycleRow[]>([]);
@@ -110,10 +141,74 @@ export function AiStudio({ preview = false }: { preview?: boolean }) {
   const [entry, setEntry] = useState("");
   const [preset, setPreset] = useState("hifz");
   const [sourceText, setSourceText] = useState("");
+  const [sourceFile, setSourceFile] = useState<SourceFile | null>(null);
+  const [fileError, setFileError] = useState<string | null>(null);
+  const [dragOver, setDragOver] = useState(false);
   const [mockMode, setMockMode] = useState(true);
   const [gen, setGen] = useState<GenState>({ phase: "idle" });
   const [saveState, setSaveState] = useState<{ kind: "idle" | "busy" | "ok" | "error"; message?: string; lessonId?: string }>({ kind: "idle" });
   const [previewTab, setPreviewTab] = useState<"source" | "structure" | "preview">("source");
+
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [apiKey, setApiKey] = useState("");
+  const [showKey, setShowKey] = useState(false);
+  const [model, setModel] = useState<AiModel>("gpt-4o-mini");
+  const [keyHydrated, setKeyHydrated] = useState(false);
+  const keyInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Restore the saved key after mount (localStorage is not available during SSR
+  // of the static export, so it cannot be read in the initial state).
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(KEY_STORAGE);
+      if (saved) setApiKey(saved);
+    } catch {
+      /* private mode / storage disabled — the field still works for this session */
+    }
+    setKeyHydrated(true);
+  }, []);
+
+  useEffect(() => {
+    if (!keyHydrated) return;
+    try {
+      const value = apiKey.trim();
+      if (value) window.localStorage.setItem(KEY_STORAGE, value);
+      else window.localStorage.removeItem(KEY_STORAGE);
+    } catch {
+      /* ignore: the key stays in memory only */
+    }
+  }, [apiKey, keyHydrated]);
+
+  function focusKeyField() {
+    setSettingsOpen(true);
+    setShowKey(true);
+    window.setTimeout(() => keyInputRef.current?.focus(), 60);
+  }
+
+  async function acceptFile(file: File) {
+    setFileError(null);
+    if (file.size > MAX_UPLOAD_BYTES) {
+      setFileError(`حجم الملف يتجاوز ${Math.round(MAX_UPLOAD_BYTES / 1024 / 1024)} ميغابايت.`);
+      return;
+    }
+    const okType = isTextFile(file) || file.type === "application/pdf" || file.type.startsWith("image/");
+    if (!okType) {
+      setFileError("الصيغ المدعومة: PDF، صورة، أو نص عادي (txt/md).");
+      return;
+    }
+    try {
+      const buf = await file.arrayBuffer();
+      let binary = "";
+      const bytes = new Uint8Array(buf);
+      const chunk = 0x8000;
+      for (let i = 0; i < bytes.length; i += chunk) {
+        binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+      }
+      setSourceFile({ name: file.name, mime: file.type, base64: btoa(binary), bytes: file.size });
+    } catch {
+      setFileError("تعذّر قراءة الملف.");
+    }
+  }
 
   useEffect(() => {
     if (preview) {
@@ -160,7 +255,7 @@ export function AiStudio({ preview = false }: { preview?: boolean }) {
   const subjectName = subjects.find((s) => s.id === subjectId)?.name ?? "";
 
   async function generate() {
-    if (!sourceText.trim()) return;
+    if (!sourceText.trim() && !sourceFile) return;
     setGen({ phase: "loading" });
     setSaveState({ kind: "idle" });
     if (preview) {
@@ -181,18 +276,45 @@ export function AiStudio({ preview = false }: { preview?: boolean }) {
           entry,
           preset,
           sourceText,
+          model,
+          ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}),
+          ...(sourceFile
+            ? { fileName: sourceFile.name, fileMime: sourceFile.mime, fileBase64: sourceFile.base64 }
+            : {}),
           mock: mockMode,
         },
       });
-      if (error) throw new Error(error.message);
-      if (data?.error === "openai_key_missing") {
-        throw new Error("مفتاح OpenAI غير مهيأ في Supabase Secrets — استعمل وضع التجربة (Mock) أو عيّن المفتاح: supabase secrets set OPENAI_API_KEY=\"sk-...\"");
+      // A non-2xx reply comes back as a generic error; the Arabic reason and the
+      // error code are in the response body, so read that before giving up.
+      let payload = data as Record<string, unknown> | null;
+      if (error) {
+        const context = (error as unknown as { context?: Response }).context;
+        if (context && typeof context.json === "function") {
+          payload = await context.clone().json().catch(() => null);
+        }
+        if (!payload) throw new Error(error.message);
       }
-      if (!data?.bundle || !data?.audit) throw new Error(data?.message ?? "استجابة غير متوقعة من محرك التوليد.");
-      setGen({ phase: "done", mode: data.mode, bundle: data.bundle, audit: data.audit });
+      if (payload?.error === "openai_key_missing") {
+        throw new Error("مفتاح OpenAI غير مهيأ في Supabase Secrets — استعمل وضع التجربة (Mock) أو أضف مفتاحاً من إعدادات الذكاء الاصطناعي.");
+      }
+      if (payload?.error === "openai_quota_exhausted") {
+        const message = `${payload.message ?? ""}${payload.detail ? ` — ${payload.detail}` : ""}`;
+        setGen({ phase: "error", message, keyProblem: true });
+        return;
+      }
+      if (typeof payload?.message === "string" && payload.bundle === undefined) {
+        const message = `${payload.message}${payload.detail ? ` — ${payload.detail}` : ""}`;
+        setGen({ phase: "error", message, keyProblem: isKeyProblem(message) });
+        return;
+      }
+      const bundle = payload?.bundle as CurriculumBundle | undefined;
+      const audit = payload?.audit as AuditResult | undefined;
+      if (!bundle || !audit) throw new Error((payload?.message as string) ?? "استجابة غير متوقعة من محرك التوليد.");
+      setGen({ phase: "done", mode: (payload?.mode as "openai" | "mock") ?? "openai", model: payload?.model as string | undefined, bundle, audit });
       setPreviewTab("structure");
     } catch (err) {
-      setGen({ phase: "error", message: err instanceof Error ? err.message : String(err) });
+      const message = err instanceof Error ? err.message : String(err);
+      setGen({ phase: "error", message, keyProblem: isKeyProblem(message) });
     }
   }
 
@@ -310,8 +432,114 @@ export function AiStudio({ preview = false }: { preview?: boolean }) {
   return (
     <div className="min-h-dvh bg-[#0B0F14] text-exec-text" dir="rtl">
       <header className="border-b border-white/10 px-4 pb-4 pt-5 lg:px-6">
-        <h1 className="font-display text-[24px] font-bold leading-tight text-exec-text">استوديو المقررات الذكي</h1>
+        <nav aria-label="مسار التنقل" className="flex flex-wrap items-center gap-1 text-[11px] text-exec-muted">
+          <span>لوحة الإدارة</span>
+          <span aria-hidden>/</span>
+          <span>إدارة المناهج</span>
+          <span aria-hidden>/</span>
+          <span className="font-bold text-exec-gold">استوديو المناهج الذكي</span>
+        </nav>
+        <h1 className="mt-1 font-display text-[24px] font-bold leading-tight text-exec-text">استوديو المقررات الذكي</h1>
         <p className="mt-1 text-[13px] text-exec-muted">توليد درس مغربي المنيهج من النص المصدر، بتدقيقٍ على القواعد الخمس</p>
+
+        <section className="mt-3 rounded-xl border border-white/10 bg-white/[0.04]">
+          <button
+            type="button"
+            onClick={() => setSettingsOpen((v) => !v)}
+            aria-expanded={settingsOpen}
+            aria-controls="ai-settings-panel"
+            className="flex w-full flex-wrap items-center gap-2 px-3 py-2.5 text-start"
+          >
+            <span className="text-[13px] font-bold text-exec-text">⚙️ إعدادات الذكاء الاصطناعي (AI Settings)</span>
+            <span className={`h-2 w-2 rounded-full ${apiKey.trim() ? "bg-emerald-400" : "bg-amber-400"}`} aria-hidden />
+            <span className="text-[11px] text-exec-muted">
+              {apiKey.trim() ? "مفتاح مخصص جاهز" : "المفتاح الافتراضي (Supabase Secrets)"}
+            </span>
+            <span className="rounded-full border border-white/10 bg-white/5 px-2 py-0.5 text-[10px] font-bold text-exec-gold">{model}</span>
+            <span className="ms-auto text-[11px] text-exec-dim" aria-hidden>{settingsOpen ? "▲" : "▼"}</span>
+          </button>
+          {settingsOpen && (
+            <div id="ai-settings-panel" className="space-y-3 border-t border-white/10 p-3">
+              <div>
+                <p className="mb-1.5 text-xs text-exec-dim">النموذج</p>
+                <div className="grid gap-1.5 sm:grid-cols-2">
+                  {AI_MODELS.map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => setModel(m.id)}
+                      aria-pressed={model === m.id}
+                      className={`rounded-lg border p-2.5 text-start transition-colors ${model === m.id ? "border-exec-gold/60 bg-exec-gold/15" : "border-white/10 bg-white/5 hover:bg-white/10"}`}
+                    >
+                      <span className="text-base" aria-hidden>{m.icon}</span>
+                      <span className={`ms-1.5 text-[12px] font-bold ${model === m.id ? "text-exec-gold" : "text-exec-text"}`}>{m.label}</span>
+                      <span className="mt-0.5 block text-[11px] leading-snug text-exec-muted">{m.hint}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <label htmlFor="ai-api-key" className="mb-1 block text-xs text-exec-dim">
+                  مفتاح OpenAI (API Key)
+                </label>
+                <div className="flex items-stretch gap-1.5">
+                  <input
+                    id="ai-api-key"
+                    ref={keyInputRef}
+                    type={showKey ? "text" : "password"}
+                    dir="ltr"
+                    autoComplete="off"
+                    spellCheck={false}
+                    value={apiKey}
+                    onChange={(e) => setApiKey(e.target.value)}
+                    placeholder="sk-..."
+                    className={`${inputClass} flex-1 font-mono`}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowKey((v) => !v)}
+                    aria-pressed={showKey}
+                    className="rounded-lg border border-white/10 bg-white/5 px-2.5 text-[11px] text-exec-text hover:bg-white/10"
+                  >
+                    {showKey ? "إخفاء" : "إظهار"}
+                  </button>
+                </div>
+                <p className="mt-1 flex items-center gap-1.5 text-[11px] text-exec-muted">
+                  <span className={`h-1.5 w-1.5 rounded-full ${apiKey.trim() ? "bg-emerald-400" : "bg-amber-400"}`} aria-hidden />
+                  {apiKey.trim()
+                    ? "يُحفظ في هذا المتصفح فقط (localStorage) ويُرسل إلى الدالة كنص عادي عبر HTTPS."
+                    : "لا يوجد مفتاح مخصص — ستُستعمل قيمة OPENAI_API_KEY من أسرار المشروع."}
+                </p>
+                <div className="mt-1.5 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setApiKey("");
+                      setShowKey(false);
+                    }}
+                    disabled={!apiKey}
+                    className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-2.5 py-1 text-[11px] font-bold text-rose-200 disabled:opacity-40"
+                  >
+                    حذف / تفريغ المفتاح
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+        </section>
+        {gen.phase === "error" && gen.keyProblem && (
+          <div role="alert" className="mt-2 flex flex-wrap items-center gap-2 rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-[12px] text-rose-200">
+            <span aria-hidden>🔴</span>
+            <span className="flex-1">{gen.message}</span>
+            <button
+              type="button"
+              onClick={focusKeyField}
+              className="rounded-lg border border-rose-400/60 bg-rose-500/15 px-2.5 py-1 text-[11px] font-bold text-rose-100"
+            >
+              تغيير المفتاح
+            </button>
+          </div>
+        )}
       </header>
       <div className="grid gap-4 p-4 lg:grid-cols-[320px_minmax(0,1fr)_360px] lg:p-6">
         {/* Panel 1: inputs */}
@@ -356,19 +584,66 @@ export function AiStudio({ preview = false }: { preview?: boolean }) {
               </label>
               <div>
                 <p className="mb-1 text-xs text-exec-dim">النمط البيداغوجي</p>
-                <div className="flex flex-wrap gap-1.5">
+                <div className="grid gap-1.5 sm:grid-cols-3">
                   {PRESETS.map((p) => (
                     <button
                       key={p.id}
                       type="button"
                       onClick={() => setPreset(p.id)}
                       aria-pressed={preset === p.id}
-                      className={`min-h-[36px] rounded-lg border px-3 text-xs font-bold transition-colors ${preset === p.id ? "border-exec-gold/60 bg-exec-gold/15 text-exec-gold" : "border-white/10 bg-white/5 text-exec-text hover:bg-white/10"}`}
+                      className={`rounded-lg border p-2.5 text-start transition-colors ${preset === p.id ? "border-exec-gold/60 bg-exec-gold/15" : "border-white/10 bg-white/5 hover:bg-white/10"}`}
                     >
-                      {p.label}
+                      <span className="text-lg" aria-hidden>{p.icon}</span>
+                      <span className={`mt-0.5 block text-[12px] font-bold ${preset === p.id ? "text-exec-gold" : "text-exec-text"}`}>{p.label}</span>
+                      <span className="mt-0.5 block text-[10px] leading-snug text-exec-dim">{p.hint}</span>
                     </button>
                   ))}
                 </div>
+              </div>
+              <div>
+                <p className="mb-1 text-xs text-exec-dim">الملف المصدر (PDF، صورة أو نص)</p>
+                <label
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setDragOver(true);
+                  }}
+                  onDragLeave={() => setDragOver(false)}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    setDragOver(false);
+                    const f = e.dataTransfer.files?.[0];
+                    if (f) void acceptFile(f);
+                  }}
+                  className={`flex min-h-[72px] cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed px-3 py-3 text-center transition-colors ${dragOver ? "border-exec-gold/70 bg-exec-gold/10" : "border-white/15 bg-white/5 hover:bg-white/10"}`}
+                >
+                  <input
+                    type="file"
+                    accept=".pdf,.png,.jpg,.jpeg,.webp,.txt,.md,.csv,application/pdf,image/*,text/*"
+                    className="sr-only"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) void acceptFile(f);
+                      e.target.value = "";
+                    }}
+                  />
+                  {sourceFile ? (
+                    <>
+                      <span className="text-[12px] font-bold text-exec-gold">📎 {sourceFile.name}</span>
+                      <span className="text-[10px] text-exec-dim">{Math.max(1, Math.round(sourceFile.bytes / 1024))} كيلوبايت — اضغط للاستبدال</span>
+                    </>
+                  ) : (
+                    <>
+                      <span className="text-[12px] font-bold text-exec-text">اسحب الملف هنا أو اضغط للاختيار</span>
+                      <span className="text-[10px] text-exec-dim">PDF أو صورة — يُستخرج النص تلقائياً (حتى 4 ميغابايت)</span>
+                    </>
+                  )}
+                </label>
+                {sourceFile && (
+                  <button type="button" onClick={() => setSourceFile(null)} className="mt-1 text-[11px] text-rose-400 underline">
+                    إزالة الملف
+                  </button>
+                )}
+                {fileError && <p className="mt-1 text-[11px] text-rose-400">{fileError}</p>}
               </div>
               <label className="block text-xs text-exec-dim">
                 النص المصدر
@@ -386,7 +661,7 @@ export function AiStudio({ preview = false }: { preview?: boolean }) {
                   وضع التجربة (بدون OpenAI)
                 </label>
               </div>
-              <Btn variant="primary" onClick={generate} disabled={!sourceText.trim() || gen.phase === "loading"}>
+              <Btn variant="primary" onClick={generate} disabled={(!sourceText.trim() && !sourceFile) || gen.phase === "loading"}>
                 {gen.phase === "loading" ? "جارٍ التوليد…" : "توليد الدرس"}
               </Btn>
               {gen.phase === "error" && <Notice tone="error">{gen.message}</Notice>}
@@ -396,8 +671,23 @@ export function AiStudio({ preview = false }: { preview?: boolean }) {
 
         {/* Panel 2: canvas */}
         <Card title="المصدر مقابل البناء البيداغوجي" className="min-h-[420px]">
+          <ol className="mb-3 flex flex-col gap-1.5 sm:flex-row sm:flex-wrap sm:items-center" aria-label="خطوات التوليد">
+            {PIPELINE_STEPS.map((step, i) => {
+              const completed = gen.phase === "done";
+              const active = gen.phase === "loading" && i === 0;
+              return (
+                <li key={step} className="flex items-center gap-1.5">
+                  <span className={`flex h-5 w-5 items-center justify-center rounded-full border text-[10px] font-bold ${completed ? "border-emerald-500/60 bg-emerald-500/15 text-emerald-400" : active ? "border-exec-gold bg-exec-gold/20 text-exec-gold" : "border-white/15 bg-white/5 text-exec-dim"}`}>
+                    {completed ? "✓" : i + 1}
+                  </span>
+                  <span className={`text-[11px] ${completed || active ? "font-bold text-exec-text" : "text-exec-dim"}`}>{step}</span>
+                  {i < PIPELINE_STEPS.length - 1 && <span aria-hidden className="text-exec-dim">←</span>}
+                </li>
+              );
+            })}
+          </ol>
           {gen.phase !== "done" ? (
-            <div className="flex h-full items-center justify-center text-sm text-exec-dim">
+            <div className="flex h-full flex-col items-center justify-center gap-4 text-sm text-exec-dim">
               {gen.phase === "loading" ? <Spinner label="جارٍ توليد الدرس…" /> : "ولّد درساً لعرضه هنا."}
             </div>
           ) : (
@@ -485,6 +775,31 @@ export function AiStudio({ preview = false }: { preview?: boolean }) {
                   <p className="text-[11px] text-exec-dim">{gen.audit.score}/100 حسب القواعد الخمس</p>
                 </div>
               </div>
+              <div className="grid gap-1.5 sm:grid-cols-3">
+                {([
+                  ["R1", "الأمانة النصية", "كل اقتباس موجود حرفياً في المصدر"],
+                  ["R2", "الحقول الناقصة", "ما غاب في المصدر يُضبط على «غير محدد»"],
+                  ["R3", "مقوّسات التوقيت", "كل مدة وسمت «مقترح تربوي»"],
+                ] as const).map(([id, label, hint]) => {
+                  const check = gen.audit.checks.find((c) => c.id === id);
+                  const pass = check?.pass ?? false;
+                  return (
+                    <div
+                      key={id}
+                      role="status"
+                      aria-label={`${label}: ${pass ? "مجتاز" : "غير مجتاز"}`}
+                      className={`rounded-lg border p-2.5 ${pass ? "border-emerald-500/40 bg-emerald-500/10" : "border-rose-500/40 bg-rose-500/10"}`}
+                    >
+                      <p className={`flex items-center gap-1.5 text-[12px] font-bold ${pass ? "text-emerald-400" : "text-rose-400"}`}>
+                        <span aria-hidden>{pass ? "✓" : "✗"}</span>
+                        {label}
+                      </p>
+                      <p className="mt-1 text-[10px] leading-snug text-exec-dim">{hint}</p>
+                      {check && <p className="mt-1 text-[10px] leading-snug text-exec-muted">{check.detail}</p>}
+                    </div>
+                  );
+                })}
+              </div>
               <ul className="space-y-2">
                 {gen.audit.checks.filter((c) => c.id !== "R5").map((c) => (
                   <li key={c.id} className="rounded-lg border border-white/10 bg-white/5 p-2.5 text-[12px]">
@@ -497,7 +812,16 @@ export function AiStudio({ preview = false }: { preview?: boolean }) {
                 ))}
               </ul>
               {!unitId && <Notice tone="info">اختر الوحدة أولاً من لوحة المُدخلات كي تُحفظ المسودة داخل شجرة المنيهج.</Notice>}
-              {saveState.kind === "ok" && <Notice tone="success">{saveState.message}</Notice>}
+              {saveState.kind === "ok" && (
+                <Notice tone="success">
+                  <span className="block">{saveState.message}</span>
+                  {saveState.lessonId && (
+                    <a href={`/admin/lessons/edit?id=${encodeURIComponent(saveState.lessonId)}`} className="mt-1 inline-flex min-h-[36px] items-center gap-1.5 text-[12px] font-bold text-exec-gold underline">
+                      ✏️ تعديل في محرر الدروس
+                    </a>
+                  )}
+                </Notice>
+              )}
               {saveState.kind === "error" && <Notice tone="error">{saveState.message}</Notice>}
               <div className="flex flex-col gap-2">
                 <Btn variant="ghost" onClick={() => saveDraft(false)} disabled={!unitId || saveState.kind === "busy"}>حفظ كمسودة DRAFT</Btn>
