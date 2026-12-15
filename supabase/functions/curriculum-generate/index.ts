@@ -385,14 +385,17 @@ Deno.serve(async (req: Request) => {
 
   // BYOK: a key pasted in the studio wins over the project secret, so an
   // exhausted key is replaced from the UI without redeploying the function.
+  // Mock mode must win over any key: the studio's dry run is what an admin uses
+  // to try the flow when the saved key is out of quota.
+  if (body.mock) {
+    const bundle = mockBundle(body);
+    const audit = validateCurriculumBundle({ lessonId: body.lessonId ?? "mock", sourceText: sourceText || MOCK_SOURCE_TEXT, ...bundle });
+    return json(200, { mode: "mock", model: DEFAULT_MODEL, bundle, audit });
+  }
+
   const openaiKey =
     body.apiKey?.trim() || req.headers.get("x-custom-api-key")?.trim() || Deno.env.get("OPENAI_API_KEY") || "";
   if (!openaiKey) {
-    if (body.mock) {
-      const bundle = mockBundle(body);
-      const audit = validateCurriculumBundle({ lessonId: body.lessonId ?? "mock", sourceText: sourceText || MOCK_SOURCE_TEXT, ...bundle });
-      return json(200, { mode: "mock", model: DEFAULT_MODEL, bundle, audit });
-    }
     return json(503, {
       error: "openai_key_missing",
       message: "مفتاح OpenAI غير مهيأ في Supabase Secrets — شغّل: supabase secrets set OPENAI_API_KEY=\"sk-...\" أو أضف مفتاحاً من إعدادات الذكاء الاصطناعي في الاستوديو، أو استعمل وضع التجربة (Mock).",
