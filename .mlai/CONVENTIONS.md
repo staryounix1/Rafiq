@@ -13,3 +13,4 @@
 ## Tooling limits
 - The agent cannot delete or move files under `.mlai/team/`: the harness refuses it in every mode. Retired role files are rewritten as `# Retired` pointers and the owner runs the `rm` line.
 - Report a test, build or fix as passing only after running it in the same task; quote the command and its result, and write "Not verified:" otherwise.
+- Fix overflow, clipped text, overlap and low contrast that the browser check reports before calling UI work done.

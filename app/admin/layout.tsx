@@ -100,7 +100,9 @@ function Shell({ children }: { children: React.ReactNode }) {
   // The lesson studio is written for the same dark shell as the dashboard:
   // its three columns need the full width and the exec top bar.
   const isStudio = pathname.startsWith("/admin/lessons/new");
-  const isExec = isDashboard || isStudio;
+  // The lessons list shares the studio's dark identity so the two screens match.
+  const isLessonList = pathname.replace(/\/+$/, "") === "/admin/lessons";
+  const isExec = isDashboard || isStudio || isLessonList;
 
   useEffect(() => {
     setDrawer(false);

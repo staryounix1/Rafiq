@@ -1,11 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Icon } from "@/components/icon";
+import { LessonsBoard } from "@/components/admin/lessons-board";
 import { supabase } from "@/lib/supabase";
-import { Btn, Confirm, EmptyState, Field, Modal, Notice, PageHead, Panel, Spinner, StatusPill, UnitSelect, inputClass } from "@/components/admin/ui";
 import type { LessonRecord, LevelRecord, UnitRecord, SubjectRecord, Question } from "@/lib/content/types";
 
 type UnitRow = UnitRecord & { entry?: string | null };
@@ -99,8 +97,8 @@ export default function LessonsPage() {
       };
       group.units.push({
         id: unit.id,
-        label: `${subject ? `${subject.name} · ` : ""}${unit.title}${entry}`,
-        path: `${short}${subject ? ` · ${subject.name}` : ""} · ${unit.title}${entry}`,
+        label: `${short} · ${unit.title}${entry}`,
+        path: `${short} · ${subject?.name ?? "بلا مادة"} · ${unit.title}${entry}`,
         subjectSort: subject?.sort ?? Number.MAX_SAFE_INTEGER,
         unitSort: unit.sort,
       });
@@ -112,7 +110,9 @@ export default function LessonsPage() {
         key: group.key,
         label: group.label,
         units: group.units
-          .sort((a, b) => a.subjectSort - b.subjectSort || a.unitSort - b.unitSort || a.label.localeCompare(b.label, "ar"))
+          .sort(
+            (a, b) => a.subjectSort - b.subjectSort || a.unitSort - b.unitSort || a.label.localeCompare(b.label, "ar"),
+          )
           .map(({ id, label, path }) => ({ id, label, path })),
       }));
   }, [units, subjects, levels]);
@@ -167,7 +167,7 @@ export default function LessonsPage() {
     const subject = levelSubjects.find((s) => s.name === "التربية الإسلامية") ?? levelSubjects[0];
     setNewLevel(levelId);
     setNewSubject(subject?.id ?? "");
-    setNewUnit(subject ? firstUnitOf(subject.id)?.id ?? "" : "");
+    setNewUnit(subject ? (firstUnitOf(subject.id)?.id ?? "") : "");
   }
 
   function pickSubject(subjectId: string) {
@@ -186,6 +186,16 @@ export default function LessonsPage() {
       return true;
     });
   }, [lessons, status, unitFilter, query]);
+
+  const counts = useMemo(
+    () => ({
+      all: lessons.length,
+      published: lessons.filter((l) => l.status === "published").length,
+      draft: lessons.filter((l) => l.status === "draft").length,
+      hidden: lessons.filter((l) => l.status === "hidden").length,
+    }),
+    [lessons],
+  );
 
   async function createLesson() {
     if (!newUnit || !newTitle.trim()) return;
@@ -265,7 +275,10 @@ export default function LessonsPage() {
   // refuses anything else, so the quick action is offered for that state alone.
   async function publish(lesson: LessonRecord) {
     if (lesson.status !== "approved") return;
-    const { error: rpcError } = await supabase.rpc("publish_lesson", { p_lesson_id: lesson.id, p_note: "نشر سريع من القائمة" });
+    const { error: rpcError } = await supabase.rpc("publish_lesson", {
+      p_lesson_id: lesson.id,
+      p_note: "نشر سريع من القائمة",
+    });
     if (rpcError) {
       setError(rpcError.message);
       return;
@@ -285,252 +298,46 @@ export default function LessonsPage() {
     await load();
   }
 
-  const counts = useMemo(
-    () => ({
-      all: lessons.length,
-      published: lessons.filter((l) => l.status === "published").length,
-      draft: lessons.filter((l) => l.status === "draft").length,
-      hidden: lessons.filter((l) => l.status === "hidden").length,
-    }),
-    [lessons],
-  );
-
   return (
-    <div className="space-y-4">
-      <PageHead
-        title="الدروس"
-        sub="المحرر الكامل: إنشاء، تعديل، نسخ، نشر، وإصدارات قابلة للاسترجاع."
-        action={
-          <div className="flex flex-wrap items-center gap-2">
-            <Link
-              href="/admin/lessons/new"
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-brand/40 bg-brand-tint px-3 text-[12.5px] font-bold text-brand transition hover:bg-brand/10"
-            >
-              <Icon name="sparkles" size={15} />
-              المحرر الحي
-            </Link>
-            <Btn icon="plus" onClick={openCreate}>
-              درس جديد
-            </Btn>
-          </div>
-        }
-      />
-
-      {flash ? <Notice tone="success">{flash}</Notice> : null}
-      {error ? <Notice tone="error">{error}</Notice> : null}
-
-      <div className="flex flex-wrap gap-2">
-        {[
-          { key: "", label: "الكل", count: counts.all },
-          { key: "published", label: "منشور", count: counts.published },
-          { key: "draft", label: "مسودة", count: counts.draft },
-          { key: "hidden", label: "مخفي", count: counts.hidden },
-        ].map((t) => (
-          <button
-            key={t.key}
-            type="button"
-            onClick={() => setStatus(t.key)}
-            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[12px] font-bold transition ${
-              status === t.key ? "border-brand bg-brand text-white" : "border-surface-high bg-white text-muted hover:border-brand-tint"
-            }`}
-          >
-            {t.label}
-            <span className="tabular-nums opacity-70">{t.count}</span>
-          </button>
-        ))}
-      </div>
-
-      <Panel>
-        <div className="flex flex-wrap items-center gap-2 border-b border-surface-high px-3 py-2.5">
-          <div className="relative min-w-[200px] flex-1">
-            <Icon name="search" className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-outline" />
-            <input
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="ابحث بعنوان الدرس أو ملخصه…"
-              className="w-full rounded-md border border-surface-high py-2 pr-9 pl-3 text-[13px] focus:border-brand focus:outline-none"
-            />
-          </div>
-          <UnitSelect
-            groups={unitGroups}
-            value={unitFilter}
-            onChange={setUnitFilter}
-            ariaLabel="تصفية حسب الوحدة"
-            placeholder="كل الوحدات"
-            showPath={false}
-            className="w-full max-w-[300px]"
-          />
-          <button type="button" onClick={() => void load()} className="rounded-md p-2 text-outline hover:bg-surface-low hover:text-brand" aria-label="تحديث">
-            <Icon name="refresh" className="h-4 w-4" />
-          </button>
-        </div>
-
-        {loading ? (
-          <Spinner />
-        ) : filtered.length === 0 ? (
-          <EmptyState
-            icon="book-open"
-            title="لا توجد دروس"
-            desc="أنشئ درسًا جديدًا داخل وحدة، ثم اكتب شرحه وانشره."
-            action={<Btn icon="plus" onClick={openCreate}>درس جديد</Btn>}
-          />
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[720px] text-right">
-              <thead>
-                <tr className="border-b border-surface-high bg-surface-low/60">
-                  {["الدرس", "الوحدة", "الحالة", "الإصدار", "آخر تعديل", "إجراءات"].map((h) => (
-                    <th key={h} className="px-3 py-2.5 text-[11px] font-bold uppercase tracking-wide text-outline">
-                      {h}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {filtered.map((lesson) => (
-                  <tr key={lesson.id} className="border-b border-surface-high/70 last:border-0 hover:bg-surface-low/40">
-                    <td className="px-3 py-3">
-                      <Link href={`/admin/lessons/edit?id=${lesson.id}`} className="block">
-                        <span className="block text-[13px] font-bold text-ink">{lesson.title}</span>
-                        <span className="line-clamp-1 block max-w-[320px] text-[11px] text-outline">{lesson.summary || "بلا ملخص"}</span>
-                      </Link>
-                    </td>
-                    <td className="px-3 py-3 text-[12px] text-muted">{unitPath(lesson.unit_id)}</td>
-                    <td className="px-3 py-3">
-                      <StatusPill status={lesson.status} />
-                    </td>
-                    <td className="px-3 py-3 font-mono text-[12px] tabular-nums text-outline">v{lesson.published_version}</td>
-                    <td className="px-3 py-3 font-mono text-[11px] tabular-nums text-outline" dir="ltr">
-                      {new Date(lesson.updated_at).toLocaleDateString("en-GB")}
-                    </td>
-                    <td className="px-3 py-3">
-                      <div className="flex items-center gap-1">
-                        <Link href={`/admin/lessons/edit?id=${lesson.id}`} aria-label="تعديل الدرس" className="rounded-md p-1.5 text-outline hover:bg-brand-soft hover:text-brand">
-                          <Icon name="pencil" className="h-4 w-4" />
-                        </Link>
-                        <button type="button" onClick={() => void duplicate(lesson)} aria-label="نسخ الدرس" className="rounded-md p-1.5 text-outline hover:bg-brand-soft hover:text-brand">
-                          <Icon name="copy" className="h-4 w-4" />
-                        </button>
-                        {lesson.status === "approved" ? (
-                          <button type="button" onClick={() => void publish(lesson)} aria-label="نشر الدرس" className="rounded-md p-1.5 text-outline hover:bg-success-soft hover:text-success-ink">
-                            <Icon name="check-circle" className="h-4 w-4" />
-                          </button>
-                        ) : null}
-                        {lesson.status === "published" ? (
-                          <button type="button" onClick={() => void unpublish(lesson)} aria-label="إخفاء الدرس" className="rounded-md p-1.5 text-outline hover:bg-warning-soft hover:text-warning-ink">
-                            <Icon name="eye-off" className="h-4 w-4" />
-                          </button>
-                        ) : null}
-                        <button type="button" onClick={() => setDeleting(lesson)} aria-label="حذف الدرس" className="rounded-md p-1.5 text-outline hover:bg-danger-soft hover:text-danger-ink">
-                          <Icon name="trash" className="h-4 w-4" />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </Panel>
-
-      <Modal
-        open={creating}
-        title="درس جديد"
-        onClose={() => setCreating(false)}
-        footer={
-          <>
-            <Btn variant="ghost" onClick={() => setCreating(false)}>
-              إلغاء
-            </Btn>
-            <Btn onClick={() => void createLesson()} disabled={busy || !newLevel || !newSubject || !newUnit || !newTitle.trim()} icon="save">
-              {busy ? "جارٍ الإنشاء…" : "إنشاء وفتح المحرر"}
-            </Btn>
-          </>
-        }
-      >
-        <div className="space-y-3">
-          {units.length === 0 ? (
-            <Notice tone="info">
-              لا توجد وحدات بعد. أنشئ الوحدة داخل مادتها أولًا من{" "}
-              <Link href="/admin/units" className="font-bold underline">
-                صفحة الوحدات
-              </Link>
-              ، ثم عد لإنشاء الدرس.
-            </Notice>
-          ) : null}
-          <Field label="المستوى">
-            <select
-              value={newLevel}
-              onChange={(e) => pickLevel(e.target.value)}
-              className={inputClass}
-              aria-label="المستوى الدراسي"
-              disabled={!pickerLevels.length}
-            >
-              <option value="">— اختر المستوى —</option>
-              {pickerLevels.map((level) => (
-                <option key={level.id} value={level.id}>
-                  {level.name}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field label="المادة">
-            <select
-              value={newSubject}
-              onChange={(e) => pickSubject(e.target.value)}
-              className={inputClass}
-              aria-label="المادة"
-              disabled={!newLevel || !pickerSubjects.length}
-            >
-              <option value="">— اختر المادة —</option>
-              {pickerSubjects.map((subject) => (
-                <option key={subject.id} value={subject.id}>
-                  {subject.name}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field label="الوحدة / المدخل">
-            <select
-              value={newUnit}
-              onChange={(e) => setNewUnit(e.target.value)}
-              className={inputClass}
-              aria-label="الوحدة أو المدخل"
-              disabled={!newSubject || !pickerUnits.length}
-            >
-              <option value="">— اختر الوحدة —</option>
-              {pickerUnits.map((unit) => (
-                <option key={unit.id} value={unit.id}>
-                  {unit.entry ? `${unit.title} — ${unit.entry}` : unit.title}
-                </option>
-              ))}
-            </select>
-            <span className="mt-1 block min-h-[16px] text-[11px] leading-4 text-outline">
-              {newUnit ? unitPath(newUnit) : "المسار الكامل للمستوى والمادة والوحدة يظهر هنا بعد الاختيار."}
-            </span>
-          </Field>
-          <Field label="عنوان الدرس">
-            <input
-              value={newTitle}
-              onChange={(e) => setNewTitle(e.target.value)}
-              className={inputClass}
-              placeholder="مثال: الكسور المتكافئة"
-              autoFocus
-            />
-          </Field>
-          <p className="text-[12px] leading-6 text-outline">يُنشأ الدرس كمسودة، فلا يظهر للمتعلمين حتى تنشره.</p>
-        </div>
-      </Modal>
-
-      <Confirm
-        open={Boolean(deleting)}
-        title="حذف الدرس"
-        body={<p>سيُحذف «{deleting?.title}» مع أسئلته وسجل إصداراته نهائيًا.</p>}
-        busy={busy}
-        onCancel={() => setDeleting(null)}
-        onConfirm={() => void remove()}
-      />
-    </div>
+    <LessonsBoard
+      lessons={lessons}
+      filtered={filtered}
+      unitPath={unitPath}
+      unitGroups={unitGroups}
+      counts={counts}
+      query={query}
+      onQuery={setQuery}
+      status={status}
+      onStatus={setStatus}
+      unitFilter={unitFilter}
+      onUnitFilter={setUnitFilter}
+      loading={loading}
+      error={error}
+      flash={flash}
+      busy={busy}
+      onRefresh={() => void load()}
+      onCreate={openCreate}
+      onDuplicate={(lesson) => void duplicate(lesson)}
+      onPublish={(lesson) => void publish(lesson)}
+      onUnpublish={(lesson) => void unpublish(lesson)}
+      onAskDelete={setDeleting}
+      creating={{
+        open: creating,
+        title: newTitle,
+        level: newLevel,
+        subject: newSubject,
+        unit: newUnit,
+        levels: pickerLevels.map((l) => ({ id: l.id, label: `${l.sort} — ${l.name}` })),
+        subjects: pickerSubjects.map((s) => ({ id: s.id, name: s.name })),
+        units: pickerUnits.map((u) => ({ id: u.id, title: u.title })),
+        onTitle: setNewTitle,
+        onLevel: pickLevel,
+        onSubject: pickSubject,
+        onUnit: setNewUnit,
+        onClose: () => setCreating(false),
+        onSubmit: () => void createLesson(),
+      }}
+      deleting={{ lesson: deleting, onClose: () => setDeleting(null), onConfirm: () => void remove() }}
+    />
   );
 }
