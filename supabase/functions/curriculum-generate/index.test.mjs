@@ -150,6 +150,14 @@ test("401 is reported as an invalid key with the Arabic instruction", async () =
   assert.match(res.body.message, /المفتاح المدخل غير صالح/);
 });
 
+test("an unmapped provider status falls through to the raw detail", async () => {
+  reply = () => json(503, { error: { message: "The model is overloaded." } });
+  const res = await call({ lessonId: "q3", sourceText: BENCH, apiKey: "sk-busy" });
+  assert.equal(res.body.error, "openai_error");
+  assert.equal(res.body.message, "فشل نداء OpenAI.");
+  assert.match(res.body.detail, /overloaded/);
+});
+
 test("PDF extraction uses the supplied key and model, then feeds generation", async () => {
   reply = () => json(200, { output_text: "نص مستخرج" });
   const before = calls.length;

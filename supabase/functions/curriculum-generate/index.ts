@@ -37,16 +37,21 @@ const QUOTA_MESSAGE = "انتهت صلاحية أو رصيد هذا المفتا
 const INVALID_KEY_MESSAGE = "المفتاح المدخل غير صالح (401 Unauthorized). يرجى التحقق منه أو إدخال مفتاح جديد في الإعدادات.";
 
 // OpenAI answers a key it will not accept with a status code; each code maps to
-// the Arabic guidance the studio shows, so the admin knows which fix to apply.
-const KEY_GUIDANCE: Record<number, string> = {
-  401: INVALID_KEY_MESSAGE,
-  403: INVALID_KEY_MESSAGE,
-  429: QUOTA_MESSAGE,
+// the Arabic guidance the studio shows and to the error code it reacts to, so the
+// admin knows which fix to apply and the banner can offer the key shortcut.
+const KEY_GUIDANCE: Record<number, { code: string; message: string }> = {
+  401: { code: "openai_error", message: INVALID_KEY_MESSAGE },
+  403: { code: "openai_error", message: INVALID_KEY_MESSAGE },
+  429: { code: "openai_quota_exhausted", message: QUOTA_MESSAGE },
 };
 
 function keyErrorMessage(status: number, detail: string): string {
   const guidance = KEY_GUIDANCE[status];
-  return guidance ? `${guidance} — ${detail}` : detail;
+  return guidance ? `${guidance.message} — ${detail}` : detail;
+}
+
+function keyErrorCode(status: number): string {
+  return KEY_GUIDANCE[status]?.code ?? "openai_error";
 }
 
 interface GenerateRequest {
@@ -457,7 +462,7 @@ Deno.serve(async (req: Request) => {
     if (!res.ok) {
       const detail = await openaiReason(res);
       return json(502, {
-        error: res.status === 429 ? "openai_quota_exhausted" : "openai_error",
+        error: keyErrorCode(res.status),
         message: keyErrorMessage(res.status, "فشل نداء OpenAI."),
         detail,
       });
