@@ -28,6 +28,7 @@ export const navGroups: AdminNavGroup[] = [
       { href: "/admin/skills", label: "المهارات", icon: "target" },
       { href: "/admin/units", label: "الوحدات", icon: "list" },
       { href: "/admin/lessons", label: "الدروس", icon: "book-open" },
+      { href: "/admin/curriculum/ai-studio", label: "استوديو المقررات الذكي", icon: "brain" },
       { href: "/admin/experience", label: "تجربة الدرس التفاعلية", icon: "sparkles" },
       { href: "/admin/import", label: "استيراد الكتب", icon: "save" },
       { href: "/admin/questions", label: "بنك الأسئلة", icon: "medal" },
