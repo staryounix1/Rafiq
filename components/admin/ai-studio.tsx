@@ -28,11 +28,45 @@ const PIPELINE_STEPS = [
 ];
 
 const MAX_UPLOAD_BYTES = 4 * 1024 * 1024;
+const LARGE_UPLOAD_BYTES = 3 * 1024 * 1024;
+const TEXT_EXTENSIONS = /\.(txt|md|markdown|csv|json)$/i;
+const IMAGE_EXTENSIONS = /\.(png|jpe?g|webp|gif|heic|heif)$/i;
 
 type SourceFile = { name: string; mime: string; base64: string; bytes: number };
+type SourceKind = "pdf" | "image" | "text";
+
+function extensionOf(name: string) {
+  const match = /\.([A-Za-z0-9]+)$/.exec(name.trim());
+  return match ? `.${match[1].toLowerCase()}` : "";
+}
 
 function isTextFile(file: File) {
-  return file.type.startsWith("text/") || /\.(txt|md|markdown|csv|json)$/i.test(file.name);
+  return file.type.startsWith("text/") || TEXT_EXTENSIONS.test(file.name);
+}
+
+// Android file pickers often hand back an empty MIME type, so the extension
+// decides whenever the type says nothing.
+function sourceKind(file: File): SourceKind | null {
+  const type = file.type.toLowerCase();
+  if (type === "application/pdf") return "pdf";
+  if (type.startsWith("image/")) return "image";
+  if (isTextFile(file)) return "text";
+  if (/\.pdf$/i.test(file.name)) return "pdf";
+  if (IMAGE_EXTENSIONS.test(file.name)) return "image";
+  return null;
+}
+
+// The server keys off the MIME type, so send one even when the picker left it blank.
+function sourceMime(file: File, kind: SourceKind) {
+  const ext = extensionOf(file.name).slice(1);
+  if (kind === "pdf") return "application/pdf";
+  if (kind === "text") return ext === "csv" ? "text/csv" : ext === "json" ? "application/json" : "text/plain";
+  if (ext === "png") return "image/png";
+  if (ext === "jpg" || ext === "jpeg") return "image/jpeg";
+  if (ext === "webp") return "image/webp";
+  if (ext === "gif") return "image/gif";
+  if (ext === "heic" || ext === "heif") return "image/heic";
+  return "image/jpeg";
 }
 
 const BENCH_SOURCE = `سورة الفاتحة
@@ -143,6 +177,7 @@ export function AiStudio({ preview = false }: { preview?: boolean }) {
   const [sourceText, setSourceText] = useState("");
   const [sourceFile, setSourceFile] = useState<SourceFile | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
+  const [fileWarning, setFileWarning] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const [mockMode, setMockMode] = useState(true);
   const [gen, setGen] = useState<GenState>({ phase: "idle" });
@@ -187,13 +222,18 @@ export function AiStudio({ preview = false }: { preview?: boolean }) {
 
   async function acceptFile(file: File) {
     setFileError(null);
+    setFileWarning(null);
+    const sizeMb = (file.size / 1024 / 1024).toFixed(1);
     if (file.size > MAX_UPLOAD_BYTES) {
-      setFileError(`حجم الملف يتجاوز ${Math.round(MAX_UPLOAD_BYTES / 1024 / 1024)} ميغابايت.`);
+      setFileError(`«${file.name}» حجمه ${sizeMb} ميغابايت، والحد ${Math.round(MAX_UPLOAD_BYTES / 1024 / 1024)} ميغابايت. صغّر الملف أو اضغطه ثم أعد المحاولة.`);
       return;
     }
-    const okType = isTextFile(file) || file.type === "application/pdf" || file.type.startsWith("image/");
-    if (!okType) {
-      setFileError("الصيغ المدعومة: PDF، صورة، أو نص عادي (txt/md).");
+    const kind = sourceKind(file);
+    if (!kind) {
+      const ext = extensionOf(file.name);
+      setFileError(
+        `«${file.name}»${ext ? ` بامتداد ${ext}` : " بدون امتداد معروف"} غير مدعوم. المدعوم: PDF، صورة (PNG/JPG/WebP)، أو نص (txt/md/csv). ملفات Word (doc/docx) غير مدعومة — صدّرها PDF أولاً.`,
+      );
       return;
     }
     try {
@@ -204,9 +244,12 @@ export function AiStudio({ preview = false }: { preview?: boolean }) {
       for (let i = 0; i < bytes.length; i += chunk) {
         binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
       }
-      setSourceFile({ name: file.name, mime: file.type, base64: btoa(binary), bytes: file.size });
+      setSourceFile({ name: file.name, mime: file.type || sourceMime(file, kind), base64: btoa(binary), bytes: file.size });
+      if (file.size > LARGE_UPLOAD_BYTES) {
+        setFileWarning(`الملف كبير (${sizeMb} ميغابايت) وقد يرفض الخادم الرفع. الأفضل تصغيره أو ضغطه قبل التوليد.`);
+      }
     } catch {
-      setFileError("تعذّر قراءة الملف.");
+      setFileError(`تعذّرت قراءة «${file.name}» — قد يكون الملف تالفاً أو محمياً بكلمة سر.`);
     }
   }
 
@@ -618,7 +661,7 @@ export function AiStudio({ preview = false }: { preview?: boolean }) {
                 >
                   <input
                     type="file"
-                    accept=".pdf,.png,.jpg,.jpeg,.webp,.txt,.md,.csv,application/pdf,image/*,text/*"
+                    accept=".pdf,.png,.jpg,.jpeg,.webp,.gif,.heic,.heif,.txt,.md,.markdown,.csv,.json,application/pdf,image/*,text/*"
                     className="sr-only"
                     onChange={(e) => {
                       const f = e.target.files?.[0];
@@ -634,16 +677,19 @@ export function AiStudio({ preview = false }: { preview?: boolean }) {
                   ) : (
                     <>
                       <span className="text-[12px] font-bold text-exec-text">اسحب الملف هنا أو اضغط للاختيار</span>
-                      <span className="text-[10px] text-exec-dim">PDF أو صورة — يُستخرج النص تلقائياً (حتى 4 ميغابايت)</span>
+                      <span className="text-[10px] text-exec-dim">PDF أو صورة أو نص — يُستخرج النص تلقائياً (حتى 4 ميغابايت)</span>
                     </>
                   )}
                 </label>
                 {sourceFile && (
-                  <button type="button" onClick={() => setSourceFile(null)} className="mt-1 text-[11px] text-rose-400 underline">
+                  <button type="button" onClick={() => { setSourceFile(null); setFileWarning(null); setFileError(null); }} className="mt-1 text-[11px] text-rose-400 underline">
                     إزالة الملف
                   </button>
                 )}
-                {fileError && <p className="mt-1 text-[11px] text-rose-400">{fileError}</p>}
+                {fileWarning && (
+                  <p className="mt-1 text-[11px] text-amber-400" role="status">{fileWarning}</p>
+                )}
+                {fileError && <p className="mt-1 text-[11px] text-rose-400" role="alert">{fileError}</p>}
               </div>
               <label className="block text-xs text-exec-dim">
                 النص المصدر
