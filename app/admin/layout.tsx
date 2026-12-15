@@ -101,7 +101,7 @@ function Shell({ children }: { children: React.ReactNode }) {
   // its three columns need the full width and the exec top bar.
   const isStudio = pathname.startsWith("/admin/lessons/new");
   // The lessons list shares the studio's dark identity so the two screens match.
-  const isLessonList = pathname.replace(/\/+$/, "") === "/admin/lessons";
+  const isLessonList = ["/admin/lessons", "/admin/units"].includes(pathname.replace(/\/+$/, ""));
   const isExec = isDashboard || isStudio || isLessonList;
 
   useEffect(() => {
