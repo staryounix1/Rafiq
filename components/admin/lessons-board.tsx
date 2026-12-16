@@ -1,82 +1,84 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Icon } from "@/components/icon";
-import type { LessonRecord } from "@/lib/content/types";
+import type { LessonRecord, LevelRecord, SubjectRecord, UnitRecord } from "@/lib/content/types";
 
-const fieldClass =
-  "w-full rounded-xl border border-white/10 bg-[#080C11]/70 px-3 py-2.5 text-[13px] text-exec-text placeholder:text-exec-dim focus:border-emerald-400/60 focus:outline-none";
+type UnitRow = UnitRecord & { entry?: string | null };
 
-const statusStyle: Record<string, { label: string; className: string }> = {
-  published: { label: "منشور", className: "border-emerald-400/35 bg-emerald-400/12 text-emerald-300" },
-  draft: { label: "مسودة", className: "border-white/15 bg-white/[0.06] text-exec-muted" },
-  ai_draft: { label: "مسودة آلية", className: "border-cyan-300/30 bg-cyan-300/10 text-cyan-200" },
-  in_review: { label: "قيد المراجعة", className: "border-amber-300/30 bg-amber-300/10 text-amber-200" },
-  approved: { label: "معتمد", className: "border-emerald-300/30 bg-emerald-300/10 text-emerald-200" },
-  hidden: { label: "مخفي", className: "border-white/10 bg-white/[0.03] text-exec-dim" },
-  archived: { label: "مؤرشف", className: "border-white/10 bg-white/[0.03] text-exec-dim" },
+const STATUS_LABEL: Record<string, string> = {
+  published: "منشور",
+  approved: "معتمد",
+  in_review: "قيد المراجعة",
+  draft: "مسودة",
+  ai_draft: "مسودة ذكية",
+  hidden: "مخفي",
+  archived: "مؤرشف",
 };
 
-export type UnitGroup = { key: string; label: string; units: { id: string; label: string; path: string }[] };
-
-export type LessonsBoardProps = {
-  lessons: LessonRecord[];
-  filtered: LessonRecord[];
-  unitPath: (unitId: string) => string;
-  unitGroups: UnitGroup[];
-  counts: { all: number; published: number; draft: number; hidden: number };
-  query: string;
-  onQuery: (value: string) => void;
-  status: string;
-  onStatus: (value: string) => void;
-  unitFilter: string;
-  onUnitFilter: (value: string) => void;
-  loading: boolean;
-  error: string | null;
-  flash: string | null;
-  busy: boolean;
-  onRefresh: () => void;
-  onCreate: () => void;
-  onDuplicate: (lesson: LessonRecord) => void;
-  onPublish: (lesson: LessonRecord) => void;
-  onUnpublish: (lesson: LessonRecord) => void;
-  onAskDelete: (lesson: LessonRecord) => void;
-  creating: {
-    open: boolean;
-    title: string;
-    level: string;
-    subject: string;
-    unit: string;
-    levels: { id: string; label: string }[];
-    subjects: { id: string; name: string }[];
-    units: { id: string; title: string }[];
-    onTitle: (value: string) => void;
-    onLevel: (value: string) => void;
-    onSubject: (value: string) => void;
-    onUnit: (value: string) => void;
-    onClose: () => void;
-    onSubmit: () => void;
-  };
-  deleting: { lesson: LessonRecord | null; onClose: () => void; onConfirm: () => void };
+const STATUS_TONE: Record<string, string> = {
+  published: "border-emerald-400/30 bg-emerald-400/10 text-emerald-300",
+  approved: "border-sky-400/30 bg-sky-400/10 text-sky-300",
+  in_review: "border-violet-400/30 bg-violet-400/10 text-violet-300",
+  draft: "border-amber-400/30 bg-amber-400/10 text-amber-300",
+  ai_draft: "border-exec-gold/30 bg-exec-gold/10 text-exec-gold",
+  hidden: "border-white/15 bg-white/5 text-exec-muted",
+  archived: "border-white/15 bg-white/5 text-exec-muted",
 };
 
-function StatusChip({ status }: { status: string }) {
-  const tone = statusStyle[status] ?? { label: status, className: "border-white/15 bg-white/[0.06] text-exec-muted" };
-  return (
-    <span
-      className={`inline-flex shrink-0 items-center rounded-full border px-2 py-0.5 text-[12px] font-bold ${tone.className}`}
-    >
-      {tone.label}
-    </span>
-  );
+const TABS: { id: string; label: string }[] = [
+  { id: "", label: "الكل" },
+  { id: "published", label: "المنشورة" },
+  { id: "approved", label: "المعتمدة" },
+  { id: "in_review", label: "قيد المراجعة" },
+  { id: "draft", label: "المسودات" },
+  { id: "ai_draft", label: "المسودات الذكية" },
+  { id: "hidden", label: "المخفية" },
+];
+
+function formatDate(value: string | null | undefined) {
+  if (!value) return "—";
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return "—";
+  return d.toLocaleDateString("ar-MA", { year: "numeric", month: "short", day: "numeric" });
 }
 
+function statusLabel(status: string) {
+  return STATUS_LABEL[status] ?? status;
+}
+
+type TreeLevel = {
+  id: string;
+  name: string;
+  sort: number;
+  subjects: {
+    id: string;
+    name: string;
+    units: { id: string; title: string; entry?: string | null; lessons: LessonRecord[] }[];
+  }[];
+  lessonCount: number;
+  subjectCount: number;
+  unitCount: number;
+};
+
+export type BoardCounts = {
+  all: number;
+  published: number;
+  approved?: number;
+  in_review?: number;
+  draft: number;
+  ai_draft?: number;
+  hidden: number;
+};
+
 export function LessonsBoard({
+  levels,
+  subjects,
+  units,
   lessons,
   filtered,
   unitPath,
-  unitGroups,
   counts,
   query,
   onQuery,
@@ -89,414 +91,615 @@ export function LessonsBoard({
   flash,
   busy,
   onRefresh,
-  onCreate,
   onDuplicate,
   onPublish,
   onUnpublish,
   onAskDelete,
-  creating,
+  onAskAgent,
   deleting,
-}: LessonsBoardProps) {
+  onCreate,
+  creating,
+  unitGroups,
+}: {
+  levels?: LevelRecord[];
+  subjects?: SubjectRecord[];
+  units?: UnitRow[];
+  lessons: LessonRecord[];
+  filtered: LessonRecord[];
+  unitPath: (unitId: string) => string;
+  counts: BoardCounts;
+  query: string;
+  onQuery: (v: string) => void;
+  status: string;
+  onStatus: (v: string) => void;
+  unitFilter: string;
+  onUnitFilter: (v: string) => void;
+  loading: boolean;
+  error: string | null;
+  flash: string | null;
+  busy: boolean;
+  onRefresh: () => void;
+  onDuplicate: (lesson: LessonRecord) => void;
+  onPublish: (lesson: LessonRecord) => void;
+  onUnpublish: (lesson: LessonRecord) => void;
+  onAskDelete: (lesson: LessonRecord) => void;
+  onAskAgent?: (prompt?: string) => void;
+  deleting: { lesson: LessonRecord | null; onClose: () => void; onConfirm: () => void };
+  /** Legacy props kept so older previews keep compiling. */
+  onCreate?: () => void;
+  creating?: unknown;
+  unitGroups?: unknown;
+}) {
+  const levelRows = levels ?? [];
+  const subjectRows = subjects ?? [];
+  const unitRows = units ?? [];
+  const askAgent = onAskAgent ?? (() => undefined);
+  const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+
+  const selected = useMemo(() => lessons.find((l) => l.id === selectedId) ?? null, [lessons, selectedId]);
+
   useEffect(() => {
-    if (!creating.open && !deleting.lesson) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      if (deleting.lesson) deleting.onClose();
-      else creating.onClose();
+    if (selectedId && !lessons.some((l) => l.id === selectedId)) setSelectedId(null);
+  }, [lessons, selectedId]);
+
+  useEffect(() => {
+    if (!selected) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setSelectedId(null);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [creating.open, creating.onClose, deleting.lesson, deleting.onClose]);
+  }, [selected]);
+
+  useEffect(() => {
+    if (!deleting.lesson) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") deleting.onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [deleting]);
+
+  function toggle(key: string) {
+    setCollapsed((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  }
+
+  const tree = useMemo<TreeLevel[]>(() => {
+    if (levelRows.length === 0) {
+      const byUnit = new Map<string, LessonRecord[]>();
+      for (const lesson of filtered) {
+        const list = byUnit.get(lesson.unit_id) ?? [];
+        list.push(lesson);
+        byUnit.set(lesson.unit_id, list);
+      }
+      if (!byUnit.size) return [];
+      const pseudoUnits = [...byUnit.entries()].map(([uid, list]) => ({
+        id: uid,
+        title: unitPath(uid),
+        entry: null,
+        lessons: list.sort((a, b) => a.sort - b.sort || a.title.localeCompare(b.title, "ar")),
+      }));
+      return [
+        {
+          id: "__all",
+          name: "كل الدروس",
+          sort: 0,
+          subjects: [{ id: "__subjects", name: "الدروس", units: pseudoUnits }],
+          lessonCount: filtered.length,
+          subjectCount: 1,
+          unitCount: pseudoUnits.length,
+        },
+      ];
+    }
+    const levelById = new Map(levelRows.map((l) => [l.id, l]));
+    const subjectById = new Map(subjectRows.map((s) => [s.id, s]));
+    const unitById = new Map(unitRows.map((u) => [u.id, u]));
+    const byUnit = new Map<string, LessonRecord[]>();
+    for (const lesson of filtered) {
+      const list = byUnit.get(lesson.unit_id) ?? [];
+      list.push(lesson);
+      byUnit.set(lesson.unit_id, list);
+    }
+    for (const list of byUnit.values()) {
+      list.sort((a, b) => a.sort - b.sort || a.title.localeCompare(b.title, "ar"));
+    }
+
+    const subjectIdsByLevel = new Map<string, Set<string>>();
+    for (const subject of subjectRows) {
+      const set = subjectIdsByLevel.get(subject.level_id) ?? new Set<string>();
+      set.add(subject.id);
+      subjectIdsByLevel.set(subject.level_id, set);
+    }
+    const unitIdsBySubject = new Map<string, Set<string>>();
+    for (const unit of unitRows) {
+      const set = unitIdsBySubject.get(unit.subject_id) ?? new Set<string>();
+      set.add(unit.id);
+      unitIdsBySubject.set(unit.subject_id, set);
+    }
+
+    // Only show branches that contain at least one lesson matching the filters.
+    const activeUnitIds = new Set(byUnit.keys());
+    const activeSubjectIds = new Set<string>();
+    for (const uid of activeUnitIds) {
+      const unit = unitById.get(uid);
+      if (unit) activeSubjectIds.add(unit.subject_id);
+    }
+    const activeLevelIds = new Set<string>();
+    for (const sid of activeSubjectIds) {
+      const subject = subjectById.get(sid);
+      if (subject) activeLevelIds.add(subject.level_id);
+    }
+
+    return levelRows
+      .filter((level) => activeLevelIds.has(level.id))
+      .sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name, "ar"))
+      .map<TreeLevel>((level) => {
+        const levelSubjects = subjectRows
+          .filter((s) => s.level_id === level.id && activeSubjectIds.has(s.id))
+          .sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name, "ar"))
+          .map((subject) => ({
+            ...subject,
+            units: unitRows
+              .filter((u) => u.subject_id === subject.id && activeUnitIds.has(u.id))
+              .sort((a, b) => a.sort - b.sort || a.title.localeCompare(b.title, "ar"))
+              .map((unit) => ({
+                ...unit,
+                lessons: byUnit.get(unit.id) ?? [],
+              })),
+          }));
+        const lessonCount = levelSubjects.reduce(
+          (sum, s) => sum + s.units.reduce((uSum, u) => uSum + u.lessons.length, 0),
+          0,
+        );
+        return { ...level, subjects: levelSubjects, lessonCount, subjectCount: levelSubjects.length, unitCount: levelSubjects.reduce((n, s) => n + s.units.length, 0) };
+      });
+  }, [levelRows, subjectRows, unitRows, filtered, unitPath]);
+
+  const total = tree.reduce((n, l) => n + l.lessonCount, 0);
 
   return (
-    <div className="mx-auto w-full max-w-[1180px] px-4 pb-10 pt-4 lg:px-6 lg:pt-6">
-      <header className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div className="flex min-w-0 items-center gap-2">
-          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-white/10 bg-white/[0.04] text-emerald-300">
-            <Icon name="book-open" size={17} />
-          </span>
-          <div className="min-w-0">
-            <h1 className="font-display text-[21px] font-bold leading-7 text-exec-text">الدروس</h1>
-            <p className="mt-0.5 text-[12.5px] leading-5 text-exec-muted">
-              إنشاء، تعديل، نسخ، نشر، وإصدارات قابلة للاسترجاع.
+    <div className="min-h-dvh bg-[#0B0F14] text-exec-text" dir="rtl">
+      <div className="mx-auto max-w-7xl px-4 py-5 lg:px-6">
+        <header className="flex flex-wrap items-end justify-between gap-3 border-b border-white/10 pb-4">
+          <div>
+            <p className="text-[11px] font-bold tracking-wide text-exec-gold">لوحة التحكم · المحتوى التعليمي</p>
+            <h1 className="mt-1 font-display text-[24px] font-bold leading-tight text-exec-text">الدروس</h1>
+            <p className="mt-1 text-[13px] leading-6 text-exec-muted">
+              شجرة المنهج: المستوى ← المادة ← الوحدة ← الدرس. أنشئ الدروس الجديدة عبر الوكيل الذكي وأدِر الحالات من هنا.
             </p>
           </div>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Link
-            href="/admin/lessons/new"
-            className="exec-pill inline-flex min-h-10 items-center gap-1.5 rounded-xl px-3.5 text-[12.5px] font-bold text-exec-text transition"
-          >
-            <Icon name="sparkles" size={15} className="text-emerald-300" />
-            المحرر الحي
-          </Link>
-          <button
-            type="button"
-            onClick={onCreate}
-            className="exec-primary inline-flex min-h-10 items-center gap-1.5 rounded-xl px-4 text-[12.5px] font-extrabold"
-          >
-            <Icon name="plus" size={16} />
-            درس جديد
-          </button>
-        </div>
-      </header>
-
-      {flash ? (
-        <div
-          className="mt-3 flex items-start gap-2 rounded-xl border border-emerald-400/30 bg-emerald-400/10 px-3 py-2 text-[12px] font-semibold text-emerald-200"
-          role="status"
-        >
-          <Icon name="check-circle" size={15} className="mt-0.5 shrink-0" />
-          <span>{flash}</span>
-        </div>
-      ) : null}
-      {error ? (
-        <div
-          className="mt-3 flex items-start gap-2 rounded-xl border border-red-400/30 bg-red-400/10 px-3 py-2 text-[12px] font-semibold text-red-200"
-          role="alert"
-        >
-          <Icon name="warning" size={15} className="mt-0.5 shrink-0" />
-          <span className="min-w-0 break-words">{error}</span>
-        </div>
-      ) : null}
-
-      <div className="exec-card mt-4 p-3 sm:p-3.5">
-        <div className="flex gap-1.5 overflow-x-auto pb-1" role="group" aria-label="تصفية بالحالة">
-          {[
-            { key: "", label: "الكل", count: counts.all },
-            { key: "published", label: "منشور", count: counts.published },
-            { key: "draft", label: "مسودة", count: counts.draft },
-            { key: "hidden", label: "مخفي", count: counts.hidden },
-          ].map((t) => {
-            const active = status === t.key;
-            return (
-              <button
-                key={t.key}
-                type="button"
-                aria-pressed={active}
-                onClick={() => onStatus(t.key)}
-                className={`inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-[12px] font-bold transition ${
-                  active ? "exec-primary" : "exec-pill text-exec-muted hover:text-exec-text"
-                }`}
-              >
-                {t.label}
-                <span className={`tabular-nums ${active ? "opacity-80" : "text-exec-dim"}`}>{t.count}</span>
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
-          <div className="relative flex-1">
-            <Icon
-              name="search"
-              size={16}
-              className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-exec-dim"
-            />
-            <input
-              value={query}
-              onChange={(e) => onQuery(e.target.value)}
-              placeholder="ابحث بعنوان الدرس أو ملخصه…"
-              aria-label="بحث في الدروس"
-              className={`${fieldClass} pr-9`}
-            />
-          </div>
-          <div className="flex items-center gap-2">
-            <select
-              value={unitFilter}
-              onChange={(e) => onUnitFilter(e.target.value)}
-              aria-label="تصفية حسب الوحدة"
-              className={`${fieldClass} sm:w-[300px]`}
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => askAgent()}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-exec-gold px-3.5 py-2.5 text-[12px] font-bold text-[#0B0F14] transition-opacity hover:opacity-90"
             >
-              <option value="">كل الوحدات</option>
-              {unitGroups.map((group) => (
-                <optgroup key={group.key || "none"} label={group.label}>
-                  {group.units.map((unit) => (
-                    <option key={unit.id} value={unit.id}>
-                      {unit.label}
-                    </option>
-                  ))}
-                </optgroup>
-              ))}
-            </select>
+              <Icon name="sparkles" className="h-4 w-4" />
+              اطلب من الوكيل
+            </button>
+            {onCreate && (
+              <button
+                type="button"
+                onClick={onCreate}
+                disabled={Boolean(creating)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-3.5 py-2.5 text-[12px] font-bold text-exec-text transition-colors hover:bg-white/10 disabled:opacity-40"
+              >
+                درس جديد
+              </button>
+            )}
             <button
               type="button"
               onClick={onRefresh}
-              aria-label="تحديث القائمة"
-              className="exec-pill grid h-10 w-10 shrink-0 place-items-center rounded-xl text-exec-muted transition hover:text-emerald-300"
+              disabled={loading || busy}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-3.5 py-2.5 text-[12px] font-bold text-exec-text transition-colors hover:bg-white/10 disabled:opacity-40"
             >
-              <Icon name="refresh" size={16} />
+              <Icon name="refresh" className="h-4 w-4" />
+              تحديث
             </button>
           </div>
-        </div>
-      </div>
+        </header>
 
-      <div className="mt-3 space-y-2">
-        {loading ? (
-          <div className="space-y-2" aria-busy="true" aria-live="polite">
-            {[0, 1, 2, 3].map((i) => (
-              <div key={i} className="exec-card flex items-start gap-3 px-4 py-3.5">
-                <div className="min-w-0 flex-1 space-y-2">
-                  <div className="h-3.5 w-2/5 animate-pulse rounded bg-white/[0.08]" />
-                  <div className="h-2.5 w-3/5 animate-pulse rounded bg-white/[0.05]" />
-                  <div className="h-2.5 w-1/3 animate-pulse rounded bg-white/[0.05]" />
-                </div>
-                <div className="h-8 w-8 animate-pulse rounded-lg bg-white/[0.06]" />
-              </div>
-            ))}
+        {error && (
+          <div role="alert" className="mt-3 rounded-xl border border-rose-400/25 bg-rose-400/10 px-3 py-2 text-[12px] text-rose-200">
+            {error}
           </div>
-        ) : filtered.length === 0 ? (
-          <div className="exec-card px-6 py-12 text-center">
-            <span className="mx-auto grid h-12 w-12 place-items-center rounded-2xl border border-white/10 bg-white/[0.04] text-exec-dim">
-              <Icon name="book-open" size={22} />
-            </span>
-            <p className="mt-3 font-display text-[15px] font-bold text-exec-text">لا توجد دروس</p>
-            <p className="mx-auto mt-1 max-w-sm text-[12px] leading-6 text-exec-muted">
-              {lessons.length === 0
-                ? "أنشئ درسًا جديدًا داخل وحدة، ثم اكتب شرحه وانشره."
-                : "لا درس يطابق البحث أو التصفية الحالية. جرّب كلمة أخرى أو أعد التصفية."}
-            </p>
-            <button
-              type="button"
-              onClick={onCreate}
-              className="exec-primary mx-auto mt-4 inline-flex min-h-10 items-center gap-1.5 rounded-xl px-4 text-[12.5px] font-extrabold"
-            >
-              <Icon name="plus" size={16} />
-              درس جديد
-            </button>
-          </div>
-        ) : (
-          filtered.map((lesson) => (
-            <article key={lesson.id} className="exec-card px-3.5 py-3 sm:px-4 sm:py-3.5">
-              <div className="flex items-start gap-3">
-                <div className="min-w-0 flex-1">
-                  <div className="grid min-h-[26px] grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
-                    <Link
-                      href={`/admin/lessons/edit?id=${lesson.id}`}
-                      className="min-w-0 break-words text-[13.5px] font-bold leading-6 text-exec-text transition hover:text-emerald-300"
-                    >
-                      {lesson.title}
-                    </Link>
-                    <StatusChip status={lesson.status} />
-                  </div>
-                  <p className="mt-1 line-clamp-2 text-[12.5px] leading-5 text-exec-muted">
-                    {lesson.summary || "بلا ملخص"}
-                  </p>
-                  <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] leading-4 text-exec-dim">
-                    <span className="flex min-w-0 max-w-full items-center gap-1">
-                      <Icon name="layers" size={12} className="shrink-0" />
-                      <span className="min-w-0 truncate">{unitPath(lesson.unit_id)}</span>
-                    </span>
-                    <span className="font-mono tabular-nums">v{lesson.published_version}</span>
-                    <span className="font-mono tabular-nums" dir="ltr">
-                      {new Date(lesson.updated_at).toLocaleDateString("en-GB")}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="flex shrink-0 items-center gap-1">
-                  <Link
-                    href={`/admin/lessons/edit?id=${lesson.id}`}
-                    aria-label="تعديل الدرس"
-                    className="grid h-9 w-9 place-items-center rounded-lg text-exec-muted transition hover:bg-emerald-400/10 hover:text-emerald-300"
-                  >
-                    <Icon name="pencil" size={15} />
-                  </Link>
-                  <button
-                    type="button"
-                    onClick={() => onDuplicate(lesson)}
-                    disabled={busy}
-                    aria-label="نسخ الدرس"
-                    className="grid h-9 w-9 place-items-center rounded-lg text-exec-muted transition hover:bg-white/[0.06] hover:text-exec-text disabled:opacity-40"
-                  >
-                    <Icon name="copy" size={15} />
-                  </button>
-                  {lesson.status === "approved" ? (
-                    <button
-                      type="button"
-                      onClick={() => onPublish(lesson)}
-                      disabled={busy}
-                      aria-label="نشر الدرس"
-                      className="grid h-9 w-9 place-items-center rounded-lg text-exec-muted transition hover:bg-emerald-400/10 hover:text-emerald-300 disabled:opacity-40"
-                    >
-                      <Icon name="check-circle" size={15} />
-                    </button>
-                  ) : null}
-                  {lesson.status === "published" ? (
-                    <button
-                      type="button"
-                      onClick={() => onUnpublish(lesson)}
-                      aria-label="إخفاء الدرس"
-                      className="grid h-9 w-9 place-items-center rounded-lg text-exec-muted transition hover:bg-amber-300/10 hover:text-amber-200"
-                    >
-                      <Icon name="eye-off" size={15} />
-                    </button>
-                  ) : null}
-                  <button
-                    type="button"
-                    onClick={() => onAskDelete(lesson)}
-                    aria-label="حذف الدرس"
-                    className="grid h-9 w-9 place-items-center rounded-lg text-exec-muted transition hover:bg-red-400/10 hover:text-red-300"
-                  >
-                    <Icon name="trash" size={15} />
-                  </button>
-                </div>
-              </div>
-            </article>
-          ))
         )}
-      </div>
-
-      {creating.open ? (
-        <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 backdrop-blur-sm sm:items-center sm:p-4"
-          role="presentation"
-        >
-          <button
-            type="button"
-            aria-label="إغلاق"
-            className="absolute inset-0 cursor-default"
-            onClick={creating.onClose}
-          />
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="create-lesson-title"
-            className="exec-card relative max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-t-2xl p-4 sm:rounded-2xl sm:p-5"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <h2 id="create-lesson-title" className="font-display text-[16px] font-bold text-exec-text">
-                درس جديد
-              </h2>
-              <button
-                type="button"
-                onClick={creating.onClose}
-                aria-label="إغلاق"
-                className="grid h-8 w-8 place-items-center rounded-lg text-exec-muted transition hover:bg-white/[0.06] hover:text-exec-text"
-              >
-                <Icon name="x" size={16} />
-              </button>
-            </div>
-
-            <div className="mt-3 space-y-3">
-              <label className="block">
-                <span className="mb-1 block text-[12px] font-bold text-exec-muted">عنوان الدرس</span>
-                <input
-                  value={creating.title}
-                  onChange={(e) => creating.onTitle(e.target.value)}
-                  autoFocus
-                  placeholder="مثال: سورة الفاتحة"
-                  className={fieldClass}
-                />
-              </label>
-
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <label className="block">
-                  <span className="mb-1 block text-[12px] font-bold text-exec-muted">المستوى</span>
-                  <select value={creating.level} onChange={(e) => creating.onLevel(e.target.value)} className={fieldClass}>
-                    {creating.levels.map((l) => (
-                      <option key={l.id} value={l.id}>
-                        {l.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="block">
-                  <span className="mb-1 block text-[12px] font-bold text-exec-muted">المادة</span>
-                  <select
-                    value={creating.subject}
-                    onChange={(e) => creating.onSubject(e.target.value)}
-                    disabled={!creating.level}
-                    className={fieldClass}
-                  >
-                    {creating.subjects.length === 0 ? <option value="">—</option> : null}
-                    {creating.subjects.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="block">
-                  <span className="mb-1 block text-[12px] font-bold text-exec-muted">الوحدة</span>
-                  <select
-                    value={creating.unit}
-                    onChange={(e) => creating.onUnit(e.target.value)}
-                    disabled={!creating.subject}
-                    className={fieldClass}
-                  >
-                    {creating.units.length === 0 ? <option value="">—</option> : null}
-                    {creating.units.map((u) => (
-                      <option key={u.id} value={u.id}>
-                        {u.title}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              </div>
-
-              <p className="rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 text-[12px] leading-5 text-exec-muted">
-                يُنشأ الدرس كمسودة فارغة، ثم يُفتح في المحرر لإضافة المحتوى والأهداف والتمارين.
-              </p>
-            </div>
-
-            <div className="mt-4 flex items-center justify-end gap-2">
-              <button
-                type="button"
-                onClick={creating.onClose}
-                className="exec-pill inline-flex min-h-10 items-center rounded-xl px-4 text-[12.5px] font-bold text-exec-muted transition hover:text-exec-text"
-              >
-                إلغاء
-              </button>
-              <button
-                type="button"
-                onClick={creating.onSubmit}
-                disabled={busy || !creating.title.trim() || !creating.unit}
-                className="exec-primary inline-flex min-h-10 items-center gap-1.5 rounded-xl px-4 text-[12.5px] font-extrabold disabled:opacity-40"
-              >
-                <Icon name="plus" size={15} />
-                إنشاء وفتح المحرر
-              </button>
-            </div>
+        {flash && (
+          <div role="status" className="mt-3 rounded-xl border border-emerald-400/25 bg-emerald-400/10 px-3 py-2 text-[12px] text-emerald-200">
+            {flash}
           </div>
-        </div>
-      ) : null}
+        )}
 
-      {deleting.lesson ? (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
-          role="presentation"
-        >
-          <button
-            type="button"
-            aria-label="إغلاق"
-            className="absolute inset-0 cursor-default"
-            onClick={deleting.onClose}
-          />
-          <div
-            role="alertdialog"
-            aria-modal="true"
-            aria-labelledby="delete-lesson-title"
-            className="exec-card relative w-full max-w-sm p-4"
-          >
-            <div className="flex items-start gap-2">
-              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-red-400/10 text-red-300">
-                <Icon name="trash" size={16} />
+        <section className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <StatCard label="إجمالي الدروس" value={counts.all} tone="gold" />
+          <StatCard label="منشورة" value={counts.published} tone="emerald" />
+          <StatCard label="مسودات" value={counts.draft + (counts.ai_draft ?? 0)} tone="amber" />
+          <StatCard label="مخفية" value={counts.hidden} tone="muted" />
+        </section>
+
+        <section className="mt-4 rounded-2xl border border-white/10 bg-white/[0.03] p-3">
+          <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="حالة الدرس">
+            {TABS.map((tab) => {
+              const count =
+                tab.id === ""
+                  ? counts.all
+                  : tab.id === "draft"
+                    ? counts.draft + (counts.ai_draft ?? 0)
+                    : (counts[tab.id as keyof BoardCounts] ?? 0);
+              const active = status === tab.id;
+              return (
+                <button
+                  key={tab.id || "all"}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => onStatus(tab.id)}
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-bold transition-colors ${
+                    active
+                      ? "border-exec-gold/50 bg-exec-gold/15 text-exec-gold"
+                      : "border-white/10 bg-white/5 text-exec-muted hover:text-exec-text"
+                  }`}
+                >
+                  {tab.label}
+                  <span className="rounded-full bg-black/30 px-1.5 py-0.5 text-[10px] tabular-nums">{count}</span>
+                </button>
+              );
+            })}
+          </div>
+          <div className="mt-3 grid gap-2 sm:grid-cols-[minmax(0,1fr)_260px]">
+            <label className="relative block">
+              <span className="sr-only">بحث في الدروس</span>
+              <input
+                value={query}
+                onChange={(e) => onQuery(e.target.value)}
+                placeholder="ابحث بالعنوان أو الملخص…"
+                className="w-full rounded-xl border border-white/10 bg-[#0F151D] px-3 py-2.5 pe-9 text-[13px] text-exec-text placeholder:text-exec-muted focus:outline-none focus:ring-2 focus:ring-exec-gold/40"
+              />
+              <span className="pointer-events-none absolute inset-y-0 end-3 flex items-center text-exec-muted">
+                <Icon name="search" className="h-4 w-4" />
               </span>
-              <div className="min-w-0">
-                <h2 id="delete-lesson-title" className="text-[14px] font-bold text-exec-text">
-                  حذف الدرس؟
-                </h2>
-                <p className="mt-1 break-words text-[12px] leading-6 text-exec-muted">
-                  «{deleting.lesson.title}» سيُحذف نهائيًا مع تمارينه. لا يمكن التراجع.
+            </label>
+            <label>
+              <span className="sr-only">تصفية حسب الوحدة</span>
+              <select
+                value={unitFilter}
+                onChange={(e) => onUnitFilter(e.target.value)}
+                className="w-full rounded-xl border border-white/10 bg-[#0F151D] px-3 py-2.5 text-[13px] text-exec-text focus:outline-none focus:ring-2 focus:ring-exec-gold/40"
+              >
+                <option value="">كل الوحدات</option>
+                {unitRows
+                  .slice()
+                  .sort((a, b) => a.sort - b.sort || a.title.localeCompare(b.title, "ar"))
+                  .map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {subjectNameOf(u.subject_id, subjectRows, levelRows)} · {u.title}
+                    </option>
+                  ))}
+              </select>
+            </label>
+          </div>
+        </section>
+
+        <div className="mt-4 space-y-3">
+          {loading ? (
+            <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-8 text-center text-[13px] text-exec-muted">جارٍ تحميل الدروس…</div>
+          ) : tree.length === 0 ? (
+            <div className="flex flex-col items-center gap-3 rounded-2xl border border-dashed border-white/15 bg-white/[0.02] p-10 text-center">
+              <span className="flex h-12 w-12 items-center justify-center rounded-2xl border border-exec-gold/25 bg-exec-gold/10 text-exec-gold">
+                <Icon name="book-open" className="h-5 w-5" />
+              </span>
+              <div>
+                <p className="text-[14px] font-bold text-exec-text">{lessons.length === 0 ? "لا توجد دروس بعد" : "لا توجد دروس مطابقة للفلاتر"}</p>
+                <p className="mt-1 text-[12px] text-exec-muted">
+                  {lessons.length === 0 ? "اطلب من الوكيل الذكي إنشاء وحدات ودروس كاملة في المنهج." : "جرّب مسح البحث أو تغيير الحالة."}
                 </p>
               </div>
+              {lessons.length === 0 && (
+                <button
+                  type="button"
+                  onClick={() => askAgent()}
+                  className="rounded-xl bg-exec-gold px-4 py-2 text-[12px] font-bold text-[#0B0F14]"
+                >
+                  اطلب من الوكيل
+                </button>
+              )}
             </div>
-            <div className="mt-4 flex items-center justify-end gap-2">
+          ) : (
+            <>
+              <p className="px-1 text-[11px] text-exec-muted">عرض {total} درساً في {tree.length} مستوى</p>
+              {tree.map((level) => {
+                const levelKey = `level:${level.id}`;
+                const levelOpen = !collapsed.has(levelKey);
+                return (
+                  <section key={level.id} className="overflow-hidden rounded-2xl border border-white/10 bg-white/[0.03]">
+                    <button
+                      type="button"
+                      onClick={() => toggle(levelKey)}
+                      aria-expanded={levelOpen}
+                      className="flex w-full flex-wrap items-center gap-2 border-b border-white/10 bg-white/[0.03] px-4 py-3 text-start"
+                    >
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-exec-gold/25 bg-exec-gold/10 text-exec-gold">
+                        <Icon name="layers" className="h-4 w-4" />
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-[14px] font-bold text-exec-text">{level.sort ? `المستوى ${level.sort} — ` : ""}{level.name}</span>
+                        <span className="mt-0.5 block text-[11px] text-exec-muted">{level.subjectCount} مادة · {level.unitCount} وحدة · {level.lessonCount} درس</span>
+                      </span>
+                      <span className="text-[11px] text-exec-muted" aria-hidden>{levelOpen ? "▲" : "▼"}</span>
+                    </button>
+
+                    {levelOpen && (
+                      <div className="space-y-3 p-3">
+                        {level.subjects.map((subject) => {
+                          const subjectKey = `subject:${subject.id}`;
+                          const subjectOpen = !collapsed.has(subjectKey);
+                          const lessonTotal = subject.units.reduce((n, u) => n + u.lessons.length, 0);
+                          return (
+                            <div key={subject.id} className="rounded-xl border border-white/10 bg-[#0F151D]/70">
+                              <button
+                                type="button"
+                                onClick={() => toggle(subjectKey)}
+                                aria-expanded={subjectOpen}
+                                className="flex w-full items-center gap-2 px-3 py-2.5 text-start"
+                              >
+                                <span className="h-2 w-2 shrink-0 rounded-full bg-exec-gold" aria-hidden />
+                                <span className="min-w-0 flex-1 truncate text-[13px] font-bold text-exec-text">{subject.name}</span>
+                                <span className="rounded-full border border-white/10 bg-white/5 px-2 py-0.5 text-[10px] font-bold text-exec-muted">{lessonTotal} درس · {subject.units.length} وحدة</span>
+                                <span className="text-[10px] text-exec-muted" aria-hidden>{subjectOpen ? "▲" : "▼"}</span>
+                              </button>
+
+                              {subjectOpen && (
+                                <div className="space-y-2 border-t border-white/10 p-2.5">
+                                  {subject.units.map((unit) => {
+                                    const unitKey = `unit:${unit.id}`;
+                                    const unitOpen = !collapsed.has(unitKey);
+                                    return (
+                                      <div key={unit.id} className="rounded-lg border border-white/10 bg-white/[0.025]">
+                                        <div className="flex flex-wrap items-center gap-2 px-3 py-2">
+                                          <button
+                                            type="button"
+                                            onClick={() => toggle(unitKey)}
+                                            aria-expanded={unitOpen}
+                                            className="flex min-w-0 flex-1 items-center gap-2 text-start"
+                                          >
+                                            <Icon name="folder" className="h-4 w-4 shrink-0 text-exec-gold" />
+                                            <span className="min-w-0">
+                                              <span className="block truncate text-[12px] font-bold text-exec-text">{unit.title}</span>
+                                              {unit.entry && <span className="block text-[10px] text-exec-muted">{unit.entry}</span>}
+                                            </span>
+                                            <span className="ms-1 rounded-full bg-black/30 px-2 py-0.5 text-[10px] font-bold text-exec-muted">{unit.lessons.length}</span>
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => askAgent(`أضف درساً كاملاً في وحدة «${unit.title}»${subject ? ` في مادة ${subject.name}` : ""}${level ? ` (${level.name})` : ""}`)}
+                                            className="rounded-lg border border-exec-gold/30 bg-exec-gold/10 px-2 py-1 text-[10px] font-bold text-exec-gold transition-colors hover:bg-exec-gold/20"
+                                          >
+                                            + درس بالوكيل
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => askAgent(`رتّب دروس وحدة «${unit.title}»${subject ? ` في مادة ${subject.name}` : ""}`)}
+                                            className="rounded-lg border border-white/10 bg-white/5 px-2 py-1 text-[10px] font-bold text-exec-muted transition-colors hover:text-exec-text"
+                                          >
+                                            ترتيب بالوكيل
+                                          </button>
+                                        </div>
+
+                                        {unitOpen && (
+                                          <div className="space-y-1.5 border-t border-white/10 p-2">
+                                            {unit.lessons.length === 0 ? (
+                                              <p className="px-2 py-1 text-[11px] text-exec-muted">لا دروس مطابقة داخل هذه الوحدة.</p>
+                                            ) : (
+                                              unit.lessons.map((lesson) => (
+                                                <div
+                                                  key={lesson.id}
+                                                  className={`rounded-lg border p-2.5 transition-colors ${selectedId === lesson.id ? "border-exec-gold/50 bg-exec-gold/[0.07]" : "border-white/10 bg-white/[0.03] hover:border-white/20"}`}
+                                                >
+                                                  <div className="flex flex-wrap items-start gap-2">
+                                                    <button
+                                                      type="button"
+                                                      onClick={() => setSelectedId(lesson.id)}
+                                                      className="min-w-0 flex-1 text-start"
+                                                    >
+                                                      <span className="flex flex-wrap items-center gap-1.5">
+                                                        <span className={`inline-flex rounded-full border px-2 py-0.5 text-[10px] font-bold ${STATUS_TONE[lesson.status] ?? "border-white/10 bg-white/5 text-exec-muted"}`}>
+                                                          {statusLabel(lesson.status)}
+                                                        </span>
+                                                        <span className="break-words text-[13px] font-bold text-exec-text">{lesson.title}</span>
+                                                      </span>
+                                                      {lesson.summary && (
+                                                        <span className="mt-1 line-clamp-2 block text-[11px] leading-5 text-exec-muted">{lesson.summary}</span>
+                                                      )}
+                                                      <span className="mt-1 block text-[10px] text-exec-muted">
+                                                        {lesson.duration ?? 0} دقيقة · آخر تحديث {formatDate(lesson.updated_at)}
+                                                      </span>
+                                                    </button>
+                                                    <div className="flex shrink-0 flex-wrap items-center gap-1">
+                                                      <Link
+                                                        href={`/admin/lessons/edit?id=${lesson.id}`}
+                                                        className="rounded-lg border border-white/10 bg-white/5 px-2 py-1 text-[10px] font-bold text-exec-text hover:bg-white/10"
+                                                      >
+                                                        تعديل
+                                                      </Link>
+                                                      <button
+                                                        type="button"
+                                                        onClick={() => onDuplicate(lesson)}
+                                                        disabled={busy}
+                                                        className="rounded-lg border border-white/10 bg-white/5 px-2 py-1 text-[10px] font-bold text-exec-muted hover:text-exec-text disabled:opacity-40"
+                                                      >
+                                                        نسخ
+                                                      </button>
+                                                      {lesson.status === "approved" && (
+                                                        <button
+                                                          type="button"
+                                                          onClick={() => onPublish(lesson)}
+                                                          disabled={busy}
+                                                          className="rounded-lg border border-emerald-400/30 bg-emerald-400/10 px-2 py-1 text-[10px] font-bold text-emerald-300 disabled:opacity-40"
+                                                        >
+                                                          نشر
+                                                        </button>
+                                                      )}
+                                                      {lesson.status === "published" && (
+                                                        <button
+                                                          type="button"
+                                                          onClick={() => onUnpublish(lesson)}
+                                                          disabled={busy}
+                                                          className="rounded-lg border border-white/10 bg-white/5 px-2 py-1 text-[10px] font-bold text-exec-muted hover:text-exec-text disabled:opacity-40"
+                                                        >
+                                                          إخفاء
+                                                        </button>
+                                                      )}
+                                                      <button
+                                                        type="button"
+                                                        onClick={() => onAskDelete(lesson)}
+                                                        disabled={busy}
+                                                        className="rounded-lg border border-rose-400/30 bg-rose-400/10 px-2 py-1 text-[10px] font-bold text-rose-300 disabled:opacity-40"
+                                                      >
+                                                        حذف
+                                                      </button>
+                                                    </div>
+                                                  </div>
+                                                </div>
+                                              ))
+                                            )}
+                                          </div>
+                                        )}
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </section>
+                );
+              })}
+            </>
+          )}
+        </div>
+      </div>
+
+      {selected && (
+        <div className="fixed inset-0 z-50 flex justify-start bg-black/60" role="dialog" aria-modal="true" aria-label={`تفاصيل الدرس ${selected.title}`}>
+          <button type="button" aria-label="إغلاق التفاصيل" onClick={() => setSelectedId(null)} className="absolute inset-0 cursor-default" />
+          <aside className="relative z-10 h-full w-full max-w-md overflow-y-auto border-e border-white/10 bg-[#0B0F14] p-4 shadow-2xl">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <span className={`inline-flex rounded-full border px-2 py-0.5 text-[10px] font-bold ${STATUS_TONE[selected.status] ?? "border-white/10 bg-white/5 text-exec-muted"}`}>
+                  {statusLabel(selected.status)}
+                </span>
+                <h2 className="mt-2 break-words text-[18px] font-bold leading-snug text-exec-text">{selected.title}</h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedId(null)}
+                aria-label="إغلاق"
+                className="rounded-lg border border-white/10 bg-white/5 p-1.5 text-exec-muted hover:text-exec-text"
+              >
+                <Icon name="x" className="h-4 w-4" />
+              </button>
+            </div>
+
+            <dl className="mt-3 space-y-2 text-[12px]">
+              <div className="rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2">
+                <dt className="text-[10px] text-exec-muted">المسار</dt>
+                <dd className="mt-0.5 break-words text-exec-text">{unitPath(selected.unit_id)}</dd>
+              </div>
+              {selected.summary && (
+                <div className="rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2">
+                  <dt className="text-[10px] text-exec-muted">الملخص</dt>
+                  <dd className="mt-0.5 leading-6 text-exec-text">{selected.summary}</dd>
+                </div>
+              )}
+              <div className="grid grid-cols-2 gap-2">
+                <div className="rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2">
+                  <dt className="text-[10px] text-exec-muted">المدة</dt>
+                  <dd className="mt-0.5 text-exec-text">{selected.duration ?? 0} دقيقة</dd>
+                </div>
+                <div className="rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2">
+                  <dt className="text-[10px] text-exec-muted">آخر تحديث</dt>
+                  <dd className="mt-0.5 text-exec-text">{formatDate(selected.updated_at)}</dd>
+                </div>
+                <div className="rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2">
+                  <dt className="text-[10px] text-exec-muted">المحتوى</dt>
+                  <dd className="mt-0.5 text-exec-text">{selected.content?.length ?? 0} كتلة</dd>
+                </div>
+                <div className="rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2">
+                  <dt className="text-[10px] text-exec-muted">الأهداف</dt>
+                  <dd className="mt-0.5 text-exec-text">{selected.objectives?.length ?? 0} هدف</dd>
+                </div>
+              </div>
+              {selected.objectives && selected.objectives.length > 0 && (
+                <div className="rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2">
+                  <dt className="text-[10px] text-exec-muted">الأهداف التعلّمية</dt>
+                  <dd className="mt-1">
+                    <ul className="list-disc space-y-1 pe-4 text-exec-text">
+                      {selected.objectives.map((obj, i) => (
+                        <li key={i} className="break-words leading-6">{obj}</li>
+                      ))}
+                    </ul>
+                  </dd>
+                </div>
+              )}
+            </dl>
+
+            <div className="mt-4 flex flex-wrap gap-2">
+              <Link
+                href={`/admin/lessons/edit?id=${selected.id}`}
+                className="rounded-xl bg-exec-gold px-3.5 py-2 text-[12px] font-bold text-[#0B0F14]"
+              >
+                فتح المحرر
+              </Link>
+              <button
+                type="button"
+                onClick={() => askAgent(`حسّن درس «${selected.title}» وأكمل محتواه وأسئلته`)}
+                className="rounded-xl border border-exec-gold/30 bg-exec-gold/10 px-3.5 py-2 text-[12px] font-bold text-exec-gold"
+              >
+                اطلب من الوكيل تحسينه
+              </button>
+              {selected.status === "approved" && (
+                <button type="button" onClick={() => onPublish(selected)} disabled={busy} className="rounded-xl border border-emerald-400/30 bg-emerald-400/10 px-3.5 py-2 text-[12px] font-bold text-emerald-300 disabled:opacity-40">
+                  نشر
+                </button>
+              )}
+              {selected.status === "published" && (
+                <button type="button" onClick={() => onUnpublish(selected)} disabled={busy} className="rounded-xl border border-white/10 bg-white/5 px-3.5 py-2 text-[12px] font-bold text-exec-text disabled:opacity-40">
+                  إخفاء
+                </button>
+              )}
+              <button type="button" onClick={() => onDuplicate(selected)} disabled={busy} className="rounded-xl border border-white/10 bg-white/5 px-3.5 py-2 text-[12px] font-bold text-exec-text disabled:opacity-40">
+                نسخ
+              </button>
+              <button type="button" onClick={() => onAskDelete(selected)} disabled={busy} className="rounded-xl border border-rose-400/30 bg-rose-400/10 px-3.5 py-2 text-[12px] font-bold text-rose-300 disabled:opacity-40">
+                حذف
+              </button>
+            </div>
+          </aside>
+        </div>
+      )}
+
+      {deleting.lesson && (
+        <div className="fixed inset-0 z-[60] grid place-items-center bg-black/70 p-4" role="dialog" aria-modal="true" aria-label="تأكيد الحذف">
+          <div className="w-full max-w-sm rounded-2xl border border-white/10 bg-[#111821] p-5 shadow-2xl">
+            <h2 className="text-[16px] font-bold text-exec-text">حذف الدرس؟</h2>
+            <p className="mt-2 break-words text-[12px] leading-6 text-exec-muted">
+              سيُحذف «{deleting.lesson.title}» نهائياً مع أسئلته. لا يمكن التراجع عن هذا الإجراء.
+            </p>
+            <div className="mt-4 flex justify-end gap-2">
               <button
                 type="button"
                 onClick={deleting.onClose}
-                className="exec-pill inline-flex min-h-10 items-center rounded-xl px-4 text-[12.5px] font-bold text-exec-muted transition hover:text-exec-text"
+                disabled={busy}
+                className="rounded-xl border border-white/10 bg-white/5 px-3.5 py-2 text-[12px] font-bold text-exec-text disabled:opacity-40"
               >
                 إلغاء
               </button>
@@ -504,15 +707,39 @@ export function LessonsBoard({
                 type="button"
                 onClick={deleting.onConfirm}
                 disabled={busy}
-                className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-red-400/40 bg-red-500/20 px-4 text-[12.5px] font-extrabold text-red-200 transition hover:bg-red-500/30 disabled:opacity-40"
+                className="rounded-xl bg-rose-500 px-3.5 py-2 text-[12px] font-bold text-white disabled:opacity-40"
               >
-                <Icon name="trash" size={14} />
-                حذف
+                {busy ? "جارٍ الحذف…" : "حذف نهائي"}
               </button>
             </div>
           </div>
         </div>
-      ) : null}
+      )}
     </div>
   );
+}
+
+function StatCard({ label, value, tone }: { label: string; value: number; tone: "gold" | "emerald" | "amber" | "muted" }) {
+  const toneClass = {
+    gold: "border-exec-gold/25 bg-exec-gold/10 text-exec-gold",
+    emerald: "border-emerald-400/25 bg-emerald-400/10 text-emerald-300",
+    amber: "border-amber-400/25 bg-amber-400/10 text-amber-300",
+    muted: "border-white/10 bg-white/5 text-exec-muted",
+  }[tone];
+  return (
+    <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-3">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[11px] font-bold text-exec-muted">{label}</span>
+        <span className={`h-2 w-2 rounded-full ${toneClass.split(" ").slice(0, 2).join(" ")}`} aria-hidden />
+      </div>
+      <p className={`mt-2 font-display text-[26px] font-bold tabular-nums leading-none ${tone === "gold" ? "text-exec-gold" : "text-exec-text"}`}>{value}</p>
+    </div>
+  );
+}
+
+function subjectNameOf(subjectId: string, subjects: SubjectRecord[], levels: LevelRecord[]) {
+  const subject = subjects.find((s) => s.id === subjectId);
+  if (!subject) return "بلا مادة";
+  const level = levels.find((l) => l.id === subject.level_id);
+  return level ? `${subject.name} (${level.name})` : subject.name;
 }

@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { AgentChat } from "@/components/admin/agent-chat";
 import { supabase } from "@/lib/supabase";
 import { validateCurriculumBundle, type AuditResult } from "@/lib/curriculum/validator";
 import type { CurriculumBundle } from "@/lib/curriculum/validator";
@@ -183,6 +184,7 @@ export function AiStudio({ preview = false }: { preview?: boolean }) {
   const [gen, setGen] = useState<GenState>({ phase: "idle" });
   const [saveState, setSaveState] = useState<{ kind: "idle" | "busy" | "ok" | "error"; message?: string; lessonId?: string }>({ kind: "idle" });
   const [previewTab, setPreviewTab] = useState<"source" | "structure" | "preview">("source");
+  const [workspace, setWorkspace] = useState<"agent" | "generate">("agent");
 
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [apiKey, setApiKey] = useState("");
@@ -294,8 +296,24 @@ export function AiStudio({ preview = false }: { preview?: boolean }) {
   const subjectOptions = useMemo(() => subjects.filter((s) => s.level_id === levelId), [subjects, levelId]);
   const unitOptions = useMemo(() => units.filter((u) => u.subject_id === subjectId), [units, subjectId]);
   const selectedUnit = units.find((u) => u.id === unitId);
+  const cycleName = cycles.find((c) => c.id === cycleId)?.name ?? "";
   const levelName = levels.find((l) => l.id === levelId)?.name ?? "";
   const subjectName = subjects.find((s) => s.id === subjectId)?.name ?? "";
+
+  async function refreshTree() {
+    if (preview) return;
+    const [cycleRes, levelRes, subjectRes, unitRes] = await Promise.all([
+      supabase.from("cycles").select("id,name,sort"),
+      supabase.from("levels").select("id,name,cycle_id,sort"),
+      supabase.from("subjects").select("id,name,level_id,sort"),
+      supabase.from("units").select("id,title,entry,subject_id,sort"),
+    ]);
+    if (cycleRes.error || levelRes.error || subjectRes.error || unitRes.error) return;
+    setCycles(((cycleRes.data ?? []) as CycleRow[]).sort(bySort));
+    setLevels(((levelRes.data ?? []) as LevelRow[]).sort(bySort));
+    setSubjects(((subjectRes.data ?? []) as SubjectRow[]).sort(bySort));
+    setUnits(((unitRes.data ?? []) as UnitRow[]).sort(bySort));
+  }
 
   async function generate() {
     if (!sourceText.trim() && !sourceFile) return;
@@ -584,7 +602,93 @@ export function AiStudio({ preview = false }: { preview?: boolean }) {
           </div>
         )}
       </header>
-      <div className="grid gap-4 p-4 lg:grid-cols-[320px_minmax(0,1fr)_360px] lg:p-6">
+      <div className="border-b border-white/10 px-4 py-3 lg:px-6">
+        <div role="tablist" aria-label="مساحة العمل" className="inline-flex rounded-xl border border-white/10 bg-white/[0.04] p-1">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={workspace === "agent"}
+            onClick={() => setWorkspace("agent")}
+            className={`rounded-lg px-3.5 py-2 text-[12px] font-bold transition-colors ${workspace === "agent" ? "bg-exec-gold text-[#0B0F14]" : "text-exec-muted hover:text-exec-text"}`}
+          >
+            محادثة الوكيل
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={workspace === "generate"}
+            onClick={() => setWorkspace("generate")}
+            className={`rounded-lg px-3.5 py-2 text-[12px] font-bold transition-colors ${workspace === "generate" ? "bg-exec-gold text-[#0B0F14]" : "text-exec-muted hover:text-exec-text"}`}
+          >
+            توليد درس من مصدر
+          </button>
+        </div>
+      </div>
+      {workspace === "agent" && (
+        <div className="mx-auto grid max-w-6xl gap-4 p-4 lg:grid-cols-[300px_minmax(0,1fr)] lg:p-6">
+          <Card title="سياق العمل" className="h-fit">
+            <div className="space-y-3">
+              <p className="text-[11px] leading-5 text-exec-muted">
+                حدّد المستوى والمادة والوحدة لتزويد الوكيل بالسياق، ثم اطلب منه الإنشاء أو التنظيم. الملفات المرفقة داخل المحادثة تُقرأ كمصدر.
+              </p>
+              <label className="block text-xs text-exec-dim">
+                السلك
+                <select className={inputClass} value={cycleId} onChange={(e) => { setCycleId(e.target.value); setLevelId(""); setSubjectId(""); setUnitId(""); }}>
+                  <option value="">— اختر السلك —</option>
+                  {cycles.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                </select>
+              </label>
+              <label className="block text-xs text-exec-dim">
+                المستوى
+                <select className={inputClass} value={levelId} disabled={!cycleId} onChange={(e) => { setLevelId(e.target.value); setSubjectId(""); setUnitId(""); }}>
+                  <option value="">— اختر المستوى —</option>
+                  {levelOptions.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+                </select>
+              </label>
+              <label className="block text-xs text-exec-dim">
+                المادة
+                <select className={inputClass} value={subjectId} disabled={!levelId} onChange={(e) => { setSubjectId(e.target.value); setUnitId(""); }}>
+                  <option value="">— اختر المادة —</option>
+                  {subjectOptions.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                </select>
+              </label>
+              <label className="block text-xs text-exec-dim">
+                الوحدة
+                <select className={inputClass} value={unitId} disabled={!subjectId} onChange={(e) => setUnitId(e.target.value)}>
+                  <option value="">— اختر الوحدة —</option>
+                  {unitOptions.map((u) => <option key={u.id} value={u.id}>{u.title}{u.entry ? ` · ${u.entry}` : ""}</option>)}
+                </select>
+              </label>
+              <label className="block text-xs text-exec-dim">
+                المدخل البيداغوجي
+                <input
+                  className={inputClass}
+                  value={entry}
+                  onChange={(e) => setEntry(e.target.value)}
+                  placeholder="مثال: الحفظ، الفهم…"
+                />
+              </label>
+            </div>
+          </Card>
+          <Suspense fallback={<div className="rounded-2xl border border-white/10 bg-white/[0.03] p-6 text-[12px] text-exec-muted">جارٍ تحميل الوكيل…</div>}>
+            <AgentChat
+              preview={preview}
+              context={{
+                cycle: cycleName,
+                level: levelName,
+                subject: subjectName,
+                unit: selectedUnit?.title,
+                entry: entry || selectedUnit?.entry || undefined,
+              }}
+              apiKey={apiKey}
+              model={model}
+              mock={mockMode}
+              onActions={() => void refreshTree()}
+            />
+          </Suspense>
+        </div>
+      )}
+      <div className={workspace === "generate" ? "grid gap-4 p-4 lg:grid-cols-[320px_minmax(0,1fr)_360px] lg:p-6" : "hidden"}>
         {/* Panel 1: inputs */}
         <Card title="المُدخلات" className="h-fit">
           {loading ? (

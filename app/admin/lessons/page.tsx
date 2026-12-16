@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { LessonsBoard } from "@/components/admin/lessons-board";
+import { LessonsBoard, type BoardCounts } from "@/components/admin/lessons-board";
 import { supabase } from "@/lib/supabase";
 import type { LessonRecord, LevelRecord, UnitRecord, SubjectRecord, Question } from "@/lib/content/types";
 
@@ -11,7 +11,7 @@ type UnitRow = UnitRecord & { entry?: string | null };
 export default function LessonsPage() {
   const router = useRouter();
   const [lessons, setLessons] = useState<LessonRecord[]>([]);
-  const [units, setUnits] = useState<UnitRecord[]>([]);
+  const [units, setUnits] = useState<UnitRow[]>([]);
   const [subjects, setSubjects] = useState<SubjectRecord[]>([]);
   const [levels, setLevels] = useState<LevelRecord[]>([]);
   const [loading, setLoading] = useState(true);
@@ -19,12 +19,6 @@ export default function LessonsPage() {
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("");
   const [unitFilter, setUnitFilter] = useState("");
-
-  const [creating, setCreating] = useState(false);
-  const [newLevel, setNewLevel] = useState("");
-  const [newSubject, setNewSubject] = useState("");
-  const [newUnit, setNewUnit] = useState("");
-  const [newTitle, setNewTitle] = useState("");
   const [busy, setBusy] = useState(false);
   const [deleting, setDeleting] = useState<LessonRecord | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
@@ -41,7 +35,7 @@ export default function LessonsPage() {
     if (err) setError(err.message);
     else {
       setLessons((l.data ?? []) as LessonRecord[]);
-      setUnits((u.data ?? []) as UnitRecord[]);
+      setUnits((u.data ?? []) as UnitRow[]);
       setSubjects((s.data ?? []) as SubjectRecord[]);
       setLevels((lv.data ?? []) as LevelRecord[]);
       setError(null);
@@ -61,119 +55,15 @@ export default function LessonsPage() {
 
   const unitPath = useCallback(
     (unitId: string) => {
-      const unit = units.find((u) => u.id === unitId) as UnitRow | undefined;
+      const unit = units.find((u) => u.id === unitId);
       if (!unit) return "—";
       const subject = subjects.find((s) => s.id === unit.subject_id);
       const level = subject ? levels.find((l) => l.id === subject.level_id) : undefined;
       const entry = unit.entry ? ` (${unit.entry})` : "";
-      return `${level ? `المستوى ${level.sort}` : "بلا مستوى"}${subject ? ` · ${subject.name}` : ""} · ${unit.title}${entry}`;
+      return `${level ? `المستوى ${level.sort} — ${level.name}` : "بلا مستوى"} · ${subject?.name ?? "بلا مادة"} · ${unit.title}${entry}`;
     },
     [units, subjects, levels],
   );
-
-  const unitGroups = useMemo(() => {
-    const levelById = new Map(levels.map((l) => [l.id, l]));
-    const subjectById = new Map(subjects.map((s) => [s.id, s]));
-    const groups = new Map<
-      string,
-      {
-        key: string;
-        label: string;
-        levelSort: number;
-        units: { id: string; label: string; path: string; subjectSort: number; unitSort: number }[];
-      }
-    >();
-    for (const unit of units as UnitRow[]) {
-      const subject = subjectById.get(unit.subject_id);
-      const level = subject ? levelById.get(subject.level_id) : undefined;
-      const short = level ? `المستوى ${level.sort}` : "بلا مستوى";
-      const entry = unit.entry ? ` (${unit.entry})` : "";
-      const key = level?.id ?? "";
-      const group = groups.get(key) ?? {
-        key,
-        label: level ? `${short} — ${level.name}` : "بلا مستوى",
-        levelSort: level?.sort ?? Number.MAX_SAFE_INTEGER,
-        units: [],
-      };
-      group.units.push({
-        id: unit.id,
-        label: `${short} · ${unit.title}${entry}`,
-        path: `${short} · ${subject?.name ?? "بلا مادة"} · ${unit.title}${entry}`,
-        subjectSort: subject?.sort ?? Number.MAX_SAFE_INTEGER,
-        unitSort: unit.sort,
-      });
-      groups.set(key, group);
-    }
-    return [...groups.values()]
-      .sort((a, b) => a.levelSort - b.levelSort || a.label.localeCompare(b.label, "ar"))
-      .map((group) => ({
-        key: group.key,
-        label: group.label,
-        units: group.units
-          .sort(
-            (a, b) => a.subjectSort - b.subjectSort || a.unitSort - b.unitSort || a.label.localeCompare(b.label, "ar"),
-          )
-          .map(({ id, label, path }) => ({ id, label, path })),
-      }));
-  }, [units, subjects, levels]);
-
-  const pickerLevels = useMemo(
-    () => levels.filter((l) => l.active).sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name, "ar")),
-    [levels],
-  );
-
-  const pickerSubjects = useMemo(
-    () =>
-      subjects
-        .filter((s) => s.active && s.level_id === newLevel)
-        .sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name, "ar")),
-    [subjects, newLevel],
-  );
-
-  const pickerUnits = useMemo(
-    () =>
-      (units as UnitRow[])
-        .filter((u) => u.subject_id === newSubject)
-        .sort((a, b) => a.sort - b.sort || a.title.localeCompare(b.title, "ar")),
-    [units, newSubject],
-  );
-
-  function firstUnitOf(subjectId: string) {
-    return (units as UnitRow[]).filter((u) => u.subject_id === subjectId).sort((a, b) => a.sort - b.sort)[0];
-  }
-
-  function openCreate() {
-    setError(null);
-    setNewTitle("");
-    const level = pickerLevels.find((l) => l.stage === "ابتدائي") ?? pickerLevels[0];
-    const levelSubjects = level
-      ? subjects.filter((s) => s.active && s.level_id === level.id).sort((a, b) => a.sort - b.sort)
-      : [];
-    const subject = levelSubjects.find((s) => s.name === "التربية الإسلامية") ?? levelSubjects[0];
-    const subjectUnits = subject
-      ? (units as UnitRow[]).filter((u) => u.subject_id === subject.id).sort((a, b) => a.sort - b.sort)
-      : [];
-    const unit = subjectUnits.find((u) => u.title === "الوحدة 1" && u.entry === "التزكية") ?? subjectUnits[0];
-    setNewLevel(level?.id ?? "");
-    setNewSubject(subject?.id ?? "");
-    setNewUnit(unit?.id ?? "");
-    setCreating(true);
-  }
-
-  function pickLevel(levelId: string) {
-    const levelSubjects = subjects
-      .filter((s) => s.active && s.level_id === levelId)
-      .sort((a, b) => a.sort - b.sort);
-    const subject = levelSubjects.find((s) => s.name === "التربية الإسلامية") ?? levelSubjects[0];
-    setNewLevel(levelId);
-    setNewSubject(subject?.id ?? "");
-    setNewUnit(subject ? (firstUnitOf(subject.id)?.id ?? "") : "");
-  }
-
-  function pickSubject(subjectId: string) {
-    setNewSubject(subjectId);
-    setNewUnit(firstUnitOf(subjectId)?.id ?? "");
-  }
 
   const filtered = useMemo(() => {
     return lessons.filter((l) => {
@@ -187,30 +77,21 @@ export default function LessonsPage() {
     });
   }, [lessons, status, unitFilter, query]);
 
-  const counts = useMemo(
+  const counts = useMemo<BoardCounts>(
     () => ({
       all: lessons.length,
       published: lessons.filter((l) => l.status === "published").length,
+      approved: lessons.filter((l) => l.status === "approved").length,
+      in_review: lessons.filter((l) => l.status === "in_review").length,
       draft: lessons.filter((l) => l.status === "draft").length,
+      ai_draft: lessons.filter((l) => l.status === "ai_draft").length,
       hidden: lessons.filter((l) => l.status === "hidden").length,
     }),
     [lessons],
   );
 
-  async function createLesson() {
-    if (!newUnit || !newTitle.trim()) return;
-    setBusy(true);
-    const { data, error: insertError } = await supabase
-      .from("lessons")
-      .insert({ unit_id: newUnit, title: newTitle.trim(), status: "draft", content: [], objectives: [], skills: [] })
-      .select("id")
-      .single();
-    setBusy(false);
-    if (insertError) {
-      setError(insertError.message);
-      return;
-    }
-    router.push(`/admin/lessons/edit?id=${data.id}`);
+  function askAgent(prompt?: string) {
+    router.push(prompt ? `/admin/agent?prompt=${encodeURIComponent(prompt)}` : "/admin/agent");
   }
 
   async function duplicate(lesson: LessonRecord) {
@@ -300,10 +181,12 @@ export default function LessonsPage() {
 
   return (
     <LessonsBoard
+      levels={levels}
+      subjects={subjects}
+      units={units}
       lessons={lessons}
       filtered={filtered}
       unitPath={unitPath}
-      unitGroups={unitGroups}
       counts={counts}
       query={query}
       onQuery={setQuery}
@@ -316,27 +199,11 @@ export default function LessonsPage() {
       flash={flash}
       busy={busy}
       onRefresh={() => void load()}
-      onCreate={openCreate}
       onDuplicate={(lesson) => void duplicate(lesson)}
       onPublish={(lesson) => void publish(lesson)}
       onUnpublish={(lesson) => void unpublish(lesson)}
       onAskDelete={setDeleting}
-      creating={{
-        open: creating,
-        title: newTitle,
-        level: newLevel,
-        subject: newSubject,
-        unit: newUnit,
-        levels: pickerLevels.map((l) => ({ id: l.id, label: `${l.sort} — ${l.name}` })),
-        subjects: pickerSubjects.map((s) => ({ id: s.id, name: s.name })),
-        units: pickerUnits.map((u) => ({ id: u.id, title: u.title })),
-        onTitle: setNewTitle,
-        onLevel: pickLevel,
-        onSubject: pickSubject,
-        onUnit: setNewUnit,
-        onClose: () => setCreating(false),
-        onSubmit: () => void createLesson(),
-      }}
+      onAskAgent={askAgent}
       deleting={{ lesson: deleting, onClose: () => setDeleting(null), onConfirm: () => void remove() }}
     />
   );
