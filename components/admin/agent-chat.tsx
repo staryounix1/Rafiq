@@ -141,9 +141,6 @@ export function modelOptionsFor(id: string, available?: string[]): AiModelOption
     const known = builtIn.find((m) => m.id === modelId);
     options.push(known ?? { id: modelId, label: modelId, hint: "متاح لمفتاحك — من قائمة النماذج التي رجعها المزوّد" });
   }
-  for (const m of builtIn) {
-    if (!seen.has(m.id)) options.push(m);
-  }
   return options;
 }
 
@@ -185,6 +182,20 @@ export function keyStorageKey(id: string): string {
 const LEGACY_KEY_STORAGE = "rafiq_admin_openai_key";
 const PROVIDER_STORAGE = "rafiq_admin_ai_provider";
 const modelStorageKey = (provider: string) => `rafiq_admin_model_${provider}`;
+
+export function saveAiChoice(provider: AiProvider, model: string, apiKey?: string) {
+  try {
+    window.localStorage.setItem(PROVIDER_STORAGE, provider);
+    window.localStorage.setItem(modelStorageKey(provider), model);
+    if (apiKey !== undefined) {
+      const value = apiKey.trim();
+      if (value) window.localStorage.setItem(keyStorageKey(provider), value);
+      else window.localStorage.removeItem(keyStorageKey(provider));
+    }
+  } catch {
+    /* storage disabled — the session still works */
+  }
+}
 const MAX_UPLOAD_BYTES = 4 * 1024 * 1024;
 const LARGE_UPLOAD_BYTES = 3 * 1024 * 1024;
 const TEXT_EXTENSIONS = /\.(txt|md|markdown|csv|json)$/i;

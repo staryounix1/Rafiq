@@ -11,6 +11,7 @@ import {
   modelsForProvider,
   providerInfo,
   readAvailableModels,
+  saveAiChoice,
   useAvailableModels,
   type AiProvider,
 } from "@/components/admin/agent-chat";
@@ -318,6 +319,32 @@ export function AiStudio({ preview = false }: { preview?: boolean }) {
       }
       const models = Array.isArray(data.models) ? data.models.map((m: unknown) => String(m)) : [];
       if (models.length) updateAvailable(target, models);
+      // A working key is saved right away, with a model that key can actually use.
+      const trimmed = apiKey.trim();
+      const nextModel = models.length
+        ? models.includes(model)
+          ? model
+          : models[0]
+        : model;
+      try {
+        if (trimmed) window.localStorage.setItem(keyStorageKey(target), trimmed);
+        if (target === provider) {
+          saveAiChoice(target, nextModel, trimmed || undefined);
+          setModel(nextModel);
+          const nextKeys = { ...trimmedKeys };
+          if (trimmed) nextKeys[target] = trimmed;
+          else delete nextKeys[target];
+          setSaved({ provider: target, model: nextModel, apiKeys: nextKeys });
+          setSaveNotice({
+            kind: "ok",
+            text: models.length
+              ? `المفتاح يعمل وحُفظ تلقائياً، واخترنا ${nextModel} من النماذج المتاحة.`
+              : "المفتاح يعمل وحُفظ تلقائياً، لكن المزوّد لم يُرجع نماذج دردشة.",
+          });
+        }
+      } catch {
+        /* storage disabled — the key still works for this session */
+      }
       setKeyCheck({ kind: "ok", provider: target, models });
     } catch (err) {
       setKeyCheck({
@@ -616,6 +643,12 @@ export function AiStudio({ preview = false }: { preview?: boolean }) {
         </nav>
         <h1 className="mt-1 font-display text-[24px] font-bold leading-tight text-exec-text">استوديو المقررات الذكي</h1>
         <p className="mt-1 text-[13px] text-exec-muted">توليد درس مغربي المنيهج من النص المصدر، بتدقيقٍ على القواعد الخمس</p>
+        <a
+          href="/admin/ai"
+          className="mt-3 inline-flex min-h-[40px] items-center gap-2 rounded-full border border-exec-gold/40 bg-exec-gold/10 px-4 text-[12px] font-bold text-exec-gold transition-colors hover:bg-exec-gold/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-exec-gold"
+        >
+          مركز الذكاء الاصطناعي: المفتاح والنماذج والمحادثة
+        </a>
 
         <section className="mt-3 rounded-xl border border-white/10 bg-white/[0.04]">
           <button

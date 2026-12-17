@@ -43,6 +43,8 @@ export function AppConfigProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!supabaseConfigured) return;
+    // Design-check pages render offline fixtures; skip live config fetches there.
+    if (typeof window !== "undefined" && /-check\/?$/.test(window.location.pathname)) return;
     let alive = true;
 
     (async () => {

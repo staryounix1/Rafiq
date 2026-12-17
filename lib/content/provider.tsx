@@ -109,6 +109,11 @@ export function ContentProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (started.current) return;
     started.current = true;
+    // Design-check pages use seed content and must not hit the network.
+    if (/-check\/?$/.test(window.location.pathname)) {
+      setLoading(false);
+      return;
+    }
 
     const cached = readCache();
     if (cached) {
