@@ -1,7 +1,16 @@
 "use client";
 
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
-import { AgentChat } from "@/components/admin/agent-chat";
+import {
+  AgentChat,
+  AI_PROVIDERS,
+  defaultModelFor,
+  isAiProvider,
+  keyStorageKey,
+  modelsForProvider,
+  providerInfo,
+  type AiProvider,
+} from "@/components/admin/agent-chat";
 import { supabase } from "@/lib/supabase";
 import { validateCurriculumBundle, type AuditResult } from "@/lib/curriculum/validator";
 import type { CurriculumBundle } from "@/lib/curriculum/validator";
@@ -144,18 +153,14 @@ type GenState =
   | { phase: "idle" }
   | { phase: "loading" }
   | { phase: "error"; message: string; keyProblem?: boolean }
-  | { phase: "done"; mode: "openai" | "mock"; model?: string; bundle: CurriculumBundle; audit: AuditResult };
+  | { phase: "done"; mode: string; model?: string; bundle: CurriculumBundle; audit: AuditResult };
 
-// The admin's own key lives in this browser only; it overrides the project
-// secret so an exhausted key is replaced here instead of by a redeploy.
-const KEY_STORAGE = "rafiq_admin_openai_key";
-
-const AI_MODELS = [
-  { id: "gpt-4o-mini", icon: "⚡", label: "gpt-4o-mini", hint: "سريع واقتصادي — ابتدائي وإعدادي" },
-  { id: "gpt-4o", icon: "🧠", label: "gpt-4o", hint: "أقصى دقة وذكاء — الثانوي والباكالوريا" },
-] as const;
-
-type AiModel = (typeof AI_MODELS)[number]["id"];
+// The admin's own key lives in this browser only, one per provider; it
+// overrides that provider's project secret so an exhausted key is replaced
+// here instead of by a redeploy.
+const LEGACY_KEY_STORAGE = "rafiq_admin_openai_key";
+const PROVIDER_STORAGE = "rafiq_admin_ai_provider";
+const modelStorageKey = (provider: string) => `rafiq_admin_model_${provider}`;
 
 function isKeyProblem(message: string): boolean {
   return /429|401|403|quota|exhausted|invalid.*key|api key|المفتاح المدخل غير صالح|انتهت صلاحية/.test(message);
@@ -187,18 +192,46 @@ export function AiStudio({ preview = false }: { preview?: boolean }) {
   const [workspace, setWorkspace] = useState<"agent" | "generate">("agent");
 
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [apiKey, setApiKey] = useState("");
+  const [provider, setProvider] = useState<AiProvider>("openai");
+  const [apiKeys, setApiKeys] = useState<Record<string, string>>({});
   const [showKey, setShowKey] = useState(false);
-  const [model, setModel] = useState<AiModel>("gpt-4o-mini");
+  const [model, setModel] = useState("gpt-4o-mini");
   const [keyHydrated, setKeyHydrated] = useState(false);
   const keyInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Restore the saved key after mount (localStorage is not available during SSR
-  // of the static export, so it cannot be read in the initial state).
+  const currentProvider = providerInfo(provider);
+  const apiKey = apiKeys[provider] ?? "";
+  const setApiKey = (value: string) => setApiKeys((prev) => ({ ...prev, [provider]: value }));
+  const providerModels = modelsForProvider(provider);
+
+  function chooseProvider(next: AiProvider) {
+    setProvider(next);
+    setModel(defaultModelFor(next));
+  }
+
+  // Restore the saved provider, model and per-provider keys after mount
+  // (localStorage is not available during SSR of the static export).
   useEffect(() => {
     try {
-      const saved = window.localStorage.getItem(KEY_STORAGE);
-      if (saved) setApiKey(saved);
+      const loaded: Record<string, string> = {};
+      for (const p of AI_PROVIDERS) {
+        const saved = window.localStorage.getItem(keyStorageKey(p.id));
+        if (saved) loaded[p.id] = saved;
+      }
+      // Migrate the single OpenAI key saved by older builds.
+      const legacy = window.localStorage.getItem(LEGACY_KEY_STORAGE);
+      if (legacy && !loaded.openai) {
+        loaded.openai = legacy;
+        window.localStorage.setItem(keyStorageKey("openai"), legacy);
+        window.localStorage.removeItem(LEGACY_KEY_STORAGE);
+      }
+      setApiKeys(loaded);
+      const savedProvider = window.localStorage.getItem(PROVIDER_STORAGE);
+      const nextProvider: AiProvider = isAiProvider(savedProvider) ? savedProvider : "openai";
+      setProvider(nextProvider);
+      const savedModel = window.localStorage.getItem(modelStorageKey(nextProvider));
+      if (savedModel && modelsForProvider(nextProvider).some((m) => m.id === savedModel)) setModel(savedModel);
+      else setModel(defaultModelFor(nextProvider));
     } catch {
       /* private mode / storage disabled — the field still works for this session */
     }
@@ -208,13 +241,17 @@ export function AiStudio({ preview = false }: { preview?: boolean }) {
   useEffect(() => {
     if (!keyHydrated) return;
     try {
-      const value = apiKey.trim();
-      if (value) window.localStorage.setItem(KEY_STORAGE, value);
-      else window.localStorage.removeItem(KEY_STORAGE);
+      for (const p of AI_PROVIDERS) {
+        const value = (apiKeys[p.id] ?? "").trim();
+        if (value) window.localStorage.setItem(keyStorageKey(p.id), value);
+        else window.localStorage.removeItem(keyStorageKey(p.id));
+      }
+      window.localStorage.setItem(PROVIDER_STORAGE, provider);
+      window.localStorage.setItem(modelStorageKey(provider), model);
     } catch {
       /* ignore: the key stays in memory only */
     }
-  }, [apiKey, keyHydrated]);
+  }, [apiKeys, provider, model, keyHydrated]);
 
   function focusKeyField() {
     setSettingsOpen(true);
@@ -337,6 +374,7 @@ export function AiStudio({ preview = false }: { preview?: boolean }) {
           entry,
           preset,
           sourceText,
+          provider,
           model,
           ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}),
           ...(sourceFile
@@ -355,11 +393,12 @@ export function AiStudio({ preview = false }: { preview?: boolean }) {
         }
         if (!payload) throw new Error(error.message);
       }
-      if (payload?.error === "openai_key_missing") {
-        throw new Error("مفتاح OpenAI غير مهيأ في Supabase Secrets — استعمل وضع التجربة (Mock) أو أضف مفتاحاً من إعدادات الذكاء الاصطناعي.");
+      const errorCode = typeof payload?.error === "string" ? payload.error : "";
+      if (errorCode.endsWith("_key_missing")) {
+        throw new Error(`مفتاح ${currentProvider.label} غير مهيأ — استعمل وضع التجربة (Mock) أو أضف مفتاحاً من إعدادات الذكاء الاصطناعي.`);
       }
-      if (payload?.error === "openai_quota_exhausted") {
-        const message = `${payload.message ?? ""}${payload.detail ? ` — ${payload.detail}` : ""}`;
+      if (errorCode.endsWith("_quota_exhausted")) {
+        const message = `${payload?.message ?? ""}${payload?.detail ? ` — ${payload.detail}` : ""}`;
         setGen({ phase: "error", message, keyProblem: true });
         return;
       }
@@ -371,7 +410,7 @@ export function AiStudio({ preview = false }: { preview?: boolean }) {
       const bundle = payload?.bundle as CurriculumBundle | undefined;
       const audit = payload?.audit as AuditResult | undefined;
       if (!bundle || !audit) throw new Error((payload?.message as string) ?? "استجابة غير متوقعة من محرك التوليد.");
-      setGen({ phase: "done", mode: (payload?.mode as "openai" | "mock") ?? "openai", model: payload?.model as string | undefined, bundle, audit });
+      setGen({ phase: "done", mode: (payload?.mode as string) ?? provider, model: payload?.model as string | undefined, bundle, audit });
       setPreviewTab("structure");
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
@@ -514,17 +553,34 @@ export function AiStudio({ preview = false }: { preview?: boolean }) {
             <span className="text-[13px] font-bold text-exec-text">⚙️ إعدادات الذكاء الاصطناعي (AI Settings)</span>
             <span className={`h-2 w-2 rounded-full ${apiKey.trim() ? "bg-emerald-400" : "bg-amber-400"}`} aria-hidden />
             <span className="text-[11px] text-exec-muted">
-              {apiKey.trim() ? "مفتاح مخصص جاهز" : "المفتاح الافتراضي (Supabase Secrets)"}
+              {apiKey.trim() ? `مفتاح ${currentProvider.label} المخصص جاهز` : `المفتاح الافتراضي (${currentProvider.env})`}
             </span>
-            <span className="rounded-full border border-white/10 bg-white/5 px-2 py-0.5 text-[10px] font-bold text-exec-gold">{model}</span>
+            <span className="rounded-full border border-white/10 bg-white/5 px-2 py-0.5 text-[10px] font-bold text-exec-gold">{currentProvider.label} · {model}</span>
             <span className="ms-auto text-[11px] text-exec-dim" aria-hidden>{settingsOpen ? "▲" : "▼"}</span>
           </button>
           {settingsOpen && (
             <div id="ai-settings-panel" className="space-y-3 border-t border-white/10 p-3">
               <div>
-                <p className="mb-1.5 text-xs text-exec-muted">النموذج</p>
+                <p className="mb-1.5 text-xs text-exec-muted">المزوّد</p>
+                <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+                  {AI_PROVIDERS.map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => chooseProvider(p.id)}
+                      aria-pressed={provider === p.id}
+                      className={`rounded-lg border px-2.5 py-2 text-start transition-colors ${provider === p.id ? "border-exec-gold/60 bg-exec-gold/15" : "border-white/10 bg-white/5 hover:bg-white/10"}`}
+                    >
+                      <span className="text-sm" aria-hidden>{p.icon}</span>
+                      <span className={`ms-1.5 text-[12px] font-bold ${provider === p.id ? "text-exec-gold" : "text-exec-text"}`}>{p.label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <p className="mb-1.5 text-xs text-exec-muted">النموذج — {currentProvider.label}</p>
                 <div className="grid gap-1.5 sm:grid-cols-2">
-                  {AI_MODELS.map((m) => (
+                  {providerModels.map((m) => (
                     <button
                       key={m.id}
                       type="button"
@@ -532,8 +588,7 @@ export function AiStudio({ preview = false }: { preview?: boolean }) {
                       aria-pressed={model === m.id}
                       className={`rounded-lg border p-2.5 text-start transition-colors ${model === m.id ? "border-exec-gold/60 bg-exec-gold/15" : "border-white/10 bg-white/5 hover:bg-white/10"}`}
                     >
-                      <span className="text-base" aria-hidden>{m.icon}</span>
-                      <span className={`ms-1.5 text-[12px] font-bold ${model === m.id ? "text-exec-gold" : "text-exec-text"}`}>{m.label}</span>
+                      <span className={`text-[12px] font-bold ${model === m.id ? "text-exec-gold" : "text-exec-text"}`}>{m.label}</span>
                       <span className="mt-0.5 block text-[11px] leading-snug text-exec-muted">{m.hint}</span>
                     </button>
                   ))}
@@ -541,7 +596,7 @@ export function AiStudio({ preview = false }: { preview?: boolean }) {
               </div>
               <div>
                 <label htmlFor="ai-api-key" className="mb-1 block text-xs text-exec-muted">
-                  مفتاح OpenAI (API Key)
+                  مفتاح {currentProvider.label} (API Key)
                 </label>
                 <div className="flex items-stretch gap-1.5">
                   <input
@@ -553,7 +608,7 @@ export function AiStudio({ preview = false }: { preview?: boolean }) {
                     spellCheck={false}
                     value={apiKey}
                     onChange={(e) => setApiKey(e.target.value)}
-                    placeholder="sk-..."
+                    placeholder={currentProvider.placeholder}
                     className={`${inputClass} flex-1 font-mono`}
                   />
                   <button
@@ -568,8 +623,8 @@ export function AiStudio({ preview = false }: { preview?: boolean }) {
                 <p className="mt-1 flex items-center gap-1.5 text-[11px] text-exec-muted">
                   <span className={`h-1.5 w-1.5 rounded-full ${apiKey.trim() ? "bg-emerald-400" : "bg-amber-400"}`} aria-hidden />
                   {apiKey.trim()
-                    ? "يُحفظ في هذا المتصفح فقط (localStorage) ويُرسل إلى الدالة كنص عادي عبر HTTPS."
-                    : "لا يوجد مفتاح مخصص — ستُستعمل قيمة OPENAI_API_KEY من أسرار المشروع."}
+                    ? `يُحفظ في هذا المتصفح فقط لمزوّد ${currentProvider.label} (localStorage) ويُرسل إلى الدالة كنص عادي عبر HTTPS.`
+                    : `لا يوجد مفتاح مخصص لمزوّد ${currentProvider.label} — ستُستعمل قيمة ${currentProvider.env} من أسرار المشروع.`}
                 </p>
                 <div className="mt-1.5 flex flex-wrap gap-2">
                   <button
@@ -681,6 +736,7 @@ export function AiStudio({ preview = false }: { preview?: boolean }) {
                 entry: entry || selectedUnit?.entry || undefined,
               }}
               apiKey={apiKey}
+              provider={provider}
               model={model}
               mock={mockMode}
               onActions={() => void refreshTree()}
@@ -808,7 +864,7 @@ export function AiStudio({ preview = false }: { preview?: boolean }) {
                 <Btn variant="ghost" onClick={() => setSourceText(BENCH_SOURCE)}>استعمل عيّنة الفاتحة</Btn>
                 <label className="flex cursor-pointer items-center gap-2 text-xs text-exec-dim">
                   <input type="checkbox" checked={mockMode} onChange={(e) => setMockMode(e.target.checked)} />
-                  وضع التجربة (بدون OpenAI)
+                  وضع التجربة (بدون مزوّد)
                 </label>
               </div>
               <Btn variant="primary" onClick={generate} disabled={(!sourceText.trim() && !sourceFile) || gen.phase === "loading"}>
@@ -859,7 +915,7 @@ export function AiStudio({ preview = false }: { preview?: boolean }) {
                   </button>
                 ))}
                 <span className="ms-auto self-center text-[10px] text-exec-dim">
-                  {gen.mode === "mock" ? "وضع التجربة (Mock)" : "توليد OpenAI"}
+                  {gen.mode === "mock" ? "وضع التجربة (Mock)" : `توليد ${providerInfo(gen.mode).label}`}
                 </span>
               </div>
 

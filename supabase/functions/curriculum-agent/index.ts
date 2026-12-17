@@ -6,27 +6,35 @@
 // admin's own session (RLS is_super_admin() decides), so no service key is
 // needed and every change stays attributed to the signed-in admin.
 //
-// BYOK: body.apiKey > x-custom-api-key > OPENAI_API_KEY secret. `mock: true`
-// answers without OpenAI or DB writes (dry run in the studio).
+// BYOK: body.apiKey > x-custom-api-key > the selected provider's env secret
+// (OPENAI_API_KEY, GEMINI_API_KEY, ANTHROPIC_API_KEY, GROQ_API_KEY,
+// OPENROUTER_API_KEY, DEEPSEEK_API_KEY). `provider` defaults to openai.
+// `mock: true` answers without a provider or DB writes (dry run in the studio).
 //
 // Request: { message, history?, context?, fileBase64?, fileMime?, fileName?,
-//            apiKey?, model?, mock? }
+//            apiKey?, provider?, model?, mock? }
 // Response: { mode, model, reply, actions: [{ tool, summary, ok, detail? }] }
+
+import {
+  PROVIDERS,
+  ProviderError,
+  assertToolsSupported,
+  chat,
+  extractTextFromFile,
+  missingKeyMessage,
+  providerErrorMessage,
+  resolveModel,
+  resolveProvider,
+  type AiMessage,
+  type ProviderId,
+  type ToolDef,
+} from "../_shared/ai-providers.ts";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-custom-api-key",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
-
-const MODELS = ["gpt-4o-mini", "gpt-4o"] as const;
-type Model = (typeof MODELS)[number];
-const DEFAULT_MODEL: Model = "gpt-4o-mini";
-
-const INVALID_KEY_MESSAGE =
-  "مفتاح OpenAI المدخل غير صالح أو منتهي الصلاحية — افتح «إعدادات الذكاء الاصطناعي» في الاستوديو وألصق مفتاحاً جديداً.";
-const QUOTA_MESSAGE =
-  "انتهت صلاحية المفتاح أو حصته (429 quota) — ألصق مفتاحاً آخر من «إعدادات الذكاء الاصطناعي» في الاستوديو وأعد المحاولة.";
 
 const EXTRACT_PROMPT =
   "استخرج كل النص التعليمي من هذا الملف كما هو دون تلخيص أو إضافة. أعد النص فقط.";
@@ -194,6 +202,12 @@ const TOOLS = [
   },
 ];
 
+const AGENT_TOOLS: ToolDef[] = TOOLS.map((tool) => ({
+  name: tool.function.name,
+  description: tool.function.description,
+  parameters: tool.function.parameters,
+}));
+
 type AgentAction = { tool: string; summary: string; ok: boolean; detail?: string };
 type AgentContext = { cycle?: string; level?: string; subject?: string; unit?: string; entry?: string };
 type AgentRequest = {
@@ -204,6 +218,7 @@ type AgentRequest = {
   fileMime?: string;
   fileName?: string;
   apiKey?: string;
+  provider?: string;
   model?: string;
   mock?: boolean;
 };
@@ -215,36 +230,6 @@ const json = (status: number, payload: unknown) =>
     status,
     headers: { ...CORS, "Content-Type": "application/json; charset=utf-8" },
   });
-
-type OpenAiError = { message: string; code: string; type: string };
-
-async function readOpenAiError(res: Response): Promise<OpenAiError> {
-  try {
-    const body = await res.json();
-    const err = body?.error ?? {};
-    return {
-      message: typeof err.message === "string" ? err.message : "",
-      code: typeof err.code === "string" ? err.code : "",
-      type: typeof err.type === "string" ? err.type : "",
-    };
-  } catch {
-    return { message: "", code: "", type: "" };
-  }
-}
-
-function classifyOpenAiError(error: OpenAiError): "key" | "quota" | "other" {
-  const signal = `${error.code} ${error.type} ${error.message}`.toLowerCase();
-  if (/invalid_api_key|invalid api key|incorrect api key|authentication|unauthorized/.test(signal)) return "key";
-  if (/insufficient_quota|quota|rate_limit|rate limit|billing/.test(signal)) return "quota";
-  return "other";
-}
-
-function keyErrorMessage(status: number, error: OpenAiError): string {
-  const kind = classifyOpenAiError(error);
-  if (kind === "key") return INVALID_KEY_MESSAGE;
-  if (kind === "quota") return QUOTA_MESSAGE;
-  return `خطأ من OpenAI (HTTP ${status}).`;
-}
 
 // ---------------------------------------------------------------------------
 // PostgREST access with the caller's JWT (RLS enforces super-admin)
@@ -626,65 +611,6 @@ async function runTool(db: Db, name: string, args: Record<string, unknown>): Pro
   }
 }
 
-async function extractFileText(openaiKey: string, model: Model, file: { base64: string; mime: string; name: string }): Promise<string> {
-  const isText = file.mime.startsWith("text/") || /\.(txt|md|markdown|csv|json)$/i.test(file.name);
-  if (isText) {
-    try {
-      return new TextDecoder().decode(Uint8Array.from(atob(file.base64), (c) => c.charCodeAt(0))).slice(0, 20000);
-    } catch {
-      return "";
-    }
-  }
-  const isPdf = file.mime === "application/pdf" || /\.pdf$/i.test(file.name);
-  if (isPdf) {
-    const res = await fetch("https://api.openai.com/v1/responses", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${openaiKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        model,
-        input: [
-          {
-            role: "user",
-            content: [
-              { type: "input_text", text: EXTRACT_PROMPT },
-              { type: "input_file", filename: file.name, file_data: `data:application/pdf;base64,${file.base64}` },
-            ],
-          },
-        ],
-      }),
-    });
-    if (!res.ok) {
-      const err = await readOpenAiError(res);
-      throw new Error(`openai_pdf_extract_failed: ${keyErrorMessage(res.status, err)} ${err.message}`);
-    }
-    const payload = await res.json();
-    return typeof payload?.output_text === "string" ? payload.output_text.trim().slice(0, 20000) : "";
-  }
-  const res = await fetch("https://api.openai.com/v1/chat/completions", {
-    method: "POST",
-    headers: { Authorization: `Bearer ${openaiKey}`, "Content-Type": "application/json" },
-    body: JSON.stringify({
-      model,
-      messages: [
-        {
-          role: "user",
-          content: [
-            { type: "text", text: EXTRACT_PROMPT },
-            { type: "image_url", image_url: { url: `data:${file.mime || "image/jpeg"};base64,${file.base64}` } },
-          ],
-        },
-      ],
-    }),
-  });
-  if (!res.ok) {
-    const err = await readOpenAiError(res);
-    throw new Error(`openai_image_extract_failed: ${keyErrorMessage(res.status, err)} ${err.message}`);
-  }
-  const payload = await res.json();
-  const content = payload?.choices?.[0]?.message?.content;
-  return typeof content === "string" ? content.trim().slice(0, 20000) : "";
-}
-
 function contextLine(ctx: AgentContext | undefined): string {
   if (!ctx) return "";
   const parts = [
@@ -701,7 +627,7 @@ function mockReply(message: string, ctx: AgentContext | undefined): string {
   const where = ctx?.subject ? ` في مادة ${ctx.subject}` : "";
   const unit = ctx?.unit ? ` ضمن وحدة «${ctx.unit}»` : "";
   const goal = message.length > 80 ? `${message.slice(0, 80)}…` : message;
-  return `وضع التجربة (بدون OpenAI): لم أنفّذ أي تغيير في قاعدة البيانات. الطلب «${goal}»${where}${unit} كان سيُنفَّذ عبر أدوات الوكيل (إنشاء وحدة/درس، ترتيب، نشر…). أضف مفتاح OpenAI من إعدادات الذكاء الاصطناعي ليعمل الوكيل فعلياً.`;
+  return `وضع التجربة (بدون مزوّد): لم أنفّذ أي تغيير في قاعدة البيانات. الطلب «${goal}»${where}${unit} كان سيُنفَّذ عبر أدوات الوكيل (إنشاء وحدة/درس، ترتيب، نشر…). أضف مفتاح مزوّد ذكاء اصطناعي من إعدادات الذكاء الاصطناعي ليعمل الوكيل فعلياً.`;
 }
 
 async function handle(req: Request, env: Env): Promise<Response> {
@@ -736,31 +662,68 @@ async function handle(req: Request, env: Env): Promise<Response> {
     return json(403, { error: "admin_required", message: "هذه الدالة مخصّصة لمشرفي المنصة فقط." });
   }
 
-  const model: Model = MODELS.includes(body.model as Model) ? (body.model as Model) : DEFAULT_MODEL;
+  const provider = resolveProvider(body.provider);
+  if (!provider) {
+    return json(400, { error: "unknown_provider", message: "مزوّد الذكاء الاصطناعي غير معروف — اختر مزوّداً من إعدادات الذكاء الاصطناعي." });
+  }
+  const providerInfo = PROVIDERS[provider];
+  const model = resolveModel(provider, body.model);
 
   if (body.mock) {
-    return json(200, { mode: "mock", model: DEFAULT_MODEL, reply: mockReply(message, body.context), actions: [] });
+    return json(200, { mode: "mock", model, reply: mockReply(message, body.context), actions: [] });
   }
 
-  const openaiKey =
-    body.apiKey?.trim() || req.headers.get("x-custom-api-key")?.trim() || env.get("OPENAI_API_KEY") || "";
-  if (!openaiKey) {
+  if (!providerInfo.supportsTools) {
+    try {
+      assertToolsSupported(providerInfo);
+    } catch (err) {
+      if (err instanceof ProviderError) {
+        return json(400, { error: "provider_tools_unsupported", message: err.detail });
+      }
+    }
+  }
+
+  const apiKey =
+    body.apiKey?.trim() || req.headers.get("x-custom-api-key")?.trim() || env.get(providerInfo.envKey) || "";
+  if (!apiKey) {
     return json(503, {
-      error: "openai_key_missing",
-      message:
-        "مفتاح OpenAI غير مهيأ — أضف مفتاحاً من «إعدادات الذكاء الاصطناعي» في الاستوديو، أو شغّل وضع التجربة (Mock).",
+      error: `${provider}_key_missing`,
+      message: missingKeyMessage(provider),
     });
   }
+
+  const providerErrorResponse = (err: ProviderError) => {
+    if (err.kind === "files_unsupported") {
+      return json(422, {
+        error: "source_extract_unsupported",
+        message: providerErrorMessage("files_unsupported", provider, err.status),
+      });
+    }
+    const status = err.kind === "key" ? 401 : err.kind === "quota" ? 429 : 502;
+    const error = err.kind === "quota" ? `${provider}_quota` : `${provider}_error`;
+    return json(status, {
+      error,
+      message: providerErrorMessage(err.kind === "key" ? "key" : err.kind === "quota" ? "quota" : "other", provider, err.status),
+      ...(err.detail ? { detail: err.detail } : {}),
+    });
+  };
 
   let attachmentText = "";
   if (body.fileBase64) {
     try {
-      attachmentText = await extractFileText(openaiKey, model, {
-        base64: body.fileBase64,
-        mime: body.fileMime ?? "application/octet-stream",
-        name: body.fileName ?? "source",
+      attachmentText = await extractTextFromFile({
+        provider,
+        apiKey,
+        model,
+        file: {
+          base64: body.fileBase64,
+          mime: body.fileMime ?? "application/octet-stream",
+          name: body.fileName ?? "source",
+        },
+        prompt: EXTRACT_PROMPT,
       });
     } catch (err) {
+      if (err instanceof ProviderError) return providerErrorResponse(err);
       return json(502, {
         error: "source_extract_failed",
         message: `تعذّر استخراج النص من الملف المرفق: ${err instanceof Error ? err.message : String(err)}`,
@@ -768,12 +731,12 @@ async function handle(req: Request, env: Env): Promise<Response> {
     }
   }
 
-  const messages: Record<string, unknown>[] = [
+  const messages: AiMessage[] = [
     { role: "system", content: `${SYSTEM_PROMPT}\n\n${contextLine(body.context)}` },
     ...(Array.isArray(body.history) ? body.history : [])
       .filter((m) => (m.role === "user" || m.role === "assistant") && typeof m.content === "string" && m.content.trim())
       .slice(-12)
-      .map((m) => ({ role: m.role, content: m.content })),
+      .map((m) => ({ role: m.role, content: m.content }) as AiMessage),
     {
       role: "user",
       content: attachmentText
@@ -786,38 +749,37 @@ async function handle(req: Request, env: Env): Promise<Response> {
   let reply = "";
 
   for (let round = 0; round < 6; round++) {
-    const res = await fetch("https://api.openai.com/v1/chat/completions", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${openaiKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ model, messages, tools: TOOLS, tool_choice: "auto" }),
-    });
-    if (!res.ok) {
-      const err = await readOpenAiError(res);
-      const kind = classifyOpenAiError(err);
-      const status = kind === "key" ? 401 : kind === "quota" ? 429 : 502;
-      return json(status, {
-        error: kind === "quota" ? "openai_quota" : "openai_error",
-        message: keyErrorMessage(res.status, err),
+    let result;
+    try {
+      result = await chat({
+        provider,
+        apiKey,
+        model,
+        messages,
+        tools: AGENT_TOOLS,
+      });
+    } catch (err) {
+      if (err instanceof ProviderError) return providerErrorResponse(err);
+      return json(502, {
+        error: `${provider}_error`,
+        message: `خطأ من ${providerInfo.label}: ${err instanceof Error ? err.message : String(err)}`,
       });
     }
-    const payload = await res.json();
-    const choice = payload?.choices?.[0]?.message;
-    if (!choice) return json(502, { error: "openai_empty", message: "لم يعد OpenAI أي رد. أعد المحاولة." });
-    const toolCalls = Array.isArray(choice.tool_calls) ? choice.tool_calls : [];
+    const toolCalls = result.toolCalls;
     messages.push({
       role: "assistant",
-      content: choice.content ?? null,
-      ...(toolCalls.length ? { tool_calls: toolCalls } : {}),
+      content: result.content || null,
+      ...(toolCalls.length ? { toolCalls } : {}),
     });
     if (!toolCalls.length) {
-      reply = typeof choice.content === "string" ? choice.content.trim() : "";
+      reply = result.content.trim();
       break;
     }
     for (const call of toolCalls) {
-      const name = String(call?.function?.name ?? "");
+      const name = call.name;
       let args: Record<string, unknown> = {};
       try {
-        args = JSON.parse(call?.function?.arguments || "{}");
+        args = JSON.parse(call.arguments || "{}");
       } catch {
         args = {};
       }
@@ -825,7 +787,8 @@ async function handle(req: Request, env: Env): Promise<Response> {
       actions.push({ tool: name, summary: outcome.summary, ok: outcome.ok, detail: outcome.detail });
       messages.push({
         role: "tool",
-        tool_call_id: call?.id ?? `call_${round}`,
+        toolCallId: call.id || `call_${round}`,
+        name,
         content: JSON.stringify(outcome.result),
       });
     }
@@ -837,7 +800,7 @@ async function handle(req: Request, env: Env): Promise<Response> {
       : "لم أتمكن من إتمام الطلب — أعد صياغته من فضلك.";
   }
 
-  return json(200, { mode: "openai", model, reply, actions });
+  return json(200, { mode: provider as ProviderId, model, reply, actions });
 }
 
 Deno.serve((req: Request) => handle(req, Deno.env));

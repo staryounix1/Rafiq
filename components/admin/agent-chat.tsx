@@ -6,18 +6,114 @@ import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 import { Icon } from "@/components/icon";
 
-const KEY_STORAGE = "rafiq_admin_openai_key";
-const MODEL_STORAGE = "rafiq_admin_openai_model";
+export type AiProvider = "openai" | "gemini" | "anthropic" | "groq" | "openrouter" | "deepseek";
+
+export type AiModelOption = { id: string; label: string; hint: string };
+export type AiProviderOption = {
+  id: AiProvider;
+  label: string;
+  icon: string;
+  placeholder: string;
+  env: string;
+  models: AiModelOption[];
+};
+
+export const AI_PROVIDERS: AiProviderOption[] = [
+  {
+    id: "openai",
+    label: "OpenAI",
+    icon: "🟢",
+    placeholder: "sk-...",
+    env: "OPENAI_API_KEY",
+    models: [
+      { id: "gpt-4o-mini", label: "gpt-4o-mini", hint: "سريع واقتصادي — ابتدائي وإعدادي" },
+      { id: "gpt-4o", label: "gpt-4o", hint: "أقصى دقة وذكاء — الثانوي والباكالوريا" },
+    ],
+  },
+  {
+    id: "gemini",
+    label: "Gemini",
+    icon: "✦",
+    placeholder: "AIza...",
+    env: "GEMINI_API_KEY",
+    models: [
+      { id: "gemini-2.0-flash", label: "gemini-2.0-flash", hint: "سريع — يدعم الملفات والأدوات" },
+      { id: "gemini-2.5-pro", label: "gemini-2.5-pro", hint: "أدق للدروس الطويلة" },
+    ],
+  },
+  {
+    id: "anthropic",
+    label: "Anthropic Claude",
+    icon: "◆",
+    placeholder: "sk-ant-...",
+    env: "ANTHROPIC_API_KEY",
+    models: [
+      { id: "claude-haiku-4-5", label: "claude-haiku-4-5", hint: "سريع واقتصادي" },
+      { id: "claude-sonnet-4-5", label: "claude-sonnet-4-5", hint: "دقة أعلى" },
+    ],
+  },
+  {
+    id: "groq",
+    label: "Groq",
+    icon: "⚡",
+    placeholder: "gsk_...",
+    env: "GROQ_API_KEY",
+    models: [
+      { id: "llama-3.3-70b-versatile", label: "llama-3.3-70b-versatile", hint: "سرعة عالية" },
+      { id: "llama-3.1-8b-instant", label: "llama-3.1-8b-instant", hint: "الأسرع والأرخص" },
+    ],
+  },
+  {
+    id: "openrouter",
+    label: "OpenRouter",
+    icon: "🔀",
+    placeholder: "sk-or-...",
+    env: "OPENROUTER_API_KEY",
+    models: [
+      { id: "openai/gpt-4o-mini", label: "openai/gpt-4o-mini", hint: "نماذج متعددة بمفتاح واحد" },
+      { id: "google/gemini-2.0-flash-001", label: "google/gemini-2.0-flash-001", hint: "Gemini عبر OpenRouter" },
+    ],
+  },
+  {
+    id: "deepseek",
+    label: "DeepSeek",
+    icon: "🐋",
+    placeholder: "sk-...",
+    env: "DEEPSEEK_API_KEY",
+    models: [
+      { id: "deepseek-chat", label: "deepseek-chat", hint: "اقتصادي" },
+      { id: "deepseek-reasoner", label: "deepseek-reasoner", hint: "استدلال أعمق" },
+    ],
+  },
+];
+
+export function providerInfo(id: string): AiProviderOption {
+  return AI_PROVIDERS.find((p) => p.id === id) ?? AI_PROVIDERS[0];
+}
+
+export function isAiProvider(value: unknown): value is AiProvider {
+  return typeof value === "string" && AI_PROVIDERS.some((p) => p.id === value);
+}
+
+export function modelsForProvider(id: string): AiModelOption[] {
+  return providerInfo(id).models;
+}
+
+export function defaultModelFor(id: string): string {
+  return modelsForProvider(id)[0]?.id ?? "gpt-4o-mini";
+}
+
+export function keyStorageKey(id: string): string {
+  return `rafiq_admin_key_${id}`;
+}
+
+const LEGACY_KEY_STORAGE = "rafiq_admin_openai_key";
+const PROVIDER_STORAGE = "rafiq_admin_ai_provider";
+const modelStorageKey = (provider: string) => `rafiq_admin_model_${provider}`;
 const MAX_UPLOAD_BYTES = 4 * 1024 * 1024;
 const LARGE_UPLOAD_BYTES = 3 * 1024 * 1024;
 const TEXT_EXTENSIONS = /\.(txt|md|markdown|csv|json)$/i;
 const IMAGE_EXTENSIONS = /\.(png|jpe?g|webp|gif|heic|heif)$/i;
-
-const AI_MODELS = [
-  { id: "gpt-4o-mini", label: "gpt-4o-mini" },
-  { id: "gpt-4o", label: "gpt-4o" },
-] as const;
-type AiModel = (typeof AI_MODELS)[number]["id"];
 
 const SUGGESTIONS = [
   "اعرض شجرة المنهج",
@@ -102,7 +198,7 @@ async function readError(err: unknown): Promise<{ message: string; keyProblem: b
   }
   return {
     message,
-    keyProblem: /429|401|403|quota|exhausted|invalid.*key|api key|المفتاح المدخل غير صالح|انتهت صلاحية|مفتاح OpenAI/.test(message),
+    keyProblem: /429|401|403|quota|exhausted|invalid.*key|api key|المفتاح المدخل غير صالح|انتهت صلاحية|مفتاح .*غير مهيأ/.test(message),
   };
 }
 
@@ -113,6 +209,7 @@ export function AgentChat({
   preview = false,
   context: contextProp,
   apiKey: apiKeyProp,
+  provider: providerProp,
   model: modelProp,
   mock: mockProp,
   initialPrompt,
@@ -122,6 +219,7 @@ export function AgentChat({
   preview?: boolean;
   context?: AgentContext;
   apiKey?: string;
+  provider?: string;
   model?: string;
   mock?: boolean;
   initialPrompt?: string;
@@ -138,8 +236,13 @@ export function AgentChat({
   const [fileError, setFileError] = useState<string | null>(null);
   const [fileWarning, setFileWarning] = useState<string | null>(null);
 
-  const [apiKey, setApiKey] = useState(apiKeyProp ?? "");
-  const [model, setModel] = useState<AiModel>((AI_MODELS.some((m) => m.id === modelProp) ? (modelProp as AiModel) : "gpt-4o-mini"));
+  const [provider, setProvider] = useState<AiProvider>(isAiProvider(providerProp) ? providerProp : "openai");
+  const [keys, setKeys] = useState<Record<string, string>>({});
+  const [model, setModel] = useState<string>(
+    modelProp && modelsForProvider(providerProp ?? "openai").some((m) => m.id === modelProp)
+      ? modelProp
+      : defaultModelFor(providerProp ?? "openai"),
+  );
   const [mock, setMock] = useState(mockProp ?? false);
   const [keyHydrated, setKeyHydrated] = useState(false);
 
@@ -149,7 +252,17 @@ export function AgentChat({
 
   const context = useMemo<AgentContext>(() => contextProp ?? {}, [contextProp]);
   const effectiveMock = preview ? true : mock;
-  const effectiveKey = apiKeyProp ?? apiKey;
+  const effectiveProvider: AiProvider = isAiProvider(providerProp) ? providerProp : provider;
+  const effectiveKey = apiKeyProp ?? keys[effectiveProvider] ?? "";
+  const effectiveModel = modelProp && modelsForProvider(effectiveProvider).some((m) => m.id === modelProp) ? modelProp : model;
+
+  useEffect(() => {
+    if (isAiProvider(providerProp)) setProvider(providerProp);
+  }, [providerProp]);
+
+  useEffect(() => {
+    if (modelProp && modelsForProvider(effectiveProvider).some((m) => m.id === modelProp)) setModel(modelProp);
+  }, [modelProp, effectiveProvider]);
 
   useEffect(() => {
     if (apiKeyProp !== undefined) {
@@ -157,27 +270,48 @@ export function AgentChat({
       return;
     }
     try {
-      const savedKey = window.localStorage.getItem(KEY_STORAGE) ?? "";
-      const savedModel = window.localStorage.getItem(MODEL_STORAGE);
-      if (savedKey) setApiKey(savedKey);
-      if (savedModel && AI_MODELS.some((m) => m.id === savedModel)) setModel(savedModel as AiModel);
+      const loaded: Record<string, string> = {};
+      for (const p of AI_PROVIDERS) {
+        const value = window.localStorage.getItem(keyStorageKey(p.id));
+        if (value) loaded[p.id] = value;
+      }
+      // Migrate the single OpenAI key saved by older builds.
+      const legacy = window.localStorage.getItem(LEGACY_KEY_STORAGE);
+      if (legacy && !loaded.openai) {
+        loaded.openai = legacy;
+        window.localStorage.setItem(keyStorageKey("openai"), legacy);
+        window.localStorage.removeItem(LEGACY_KEY_STORAGE);
+      }
+      setKeys(loaded);
+      const savedProvider = window.localStorage.getItem(PROVIDER_STORAGE);
+      if (isAiProvider(savedProvider) && !isAiProvider(providerProp)) {
+        setProvider(savedProvider);
+        const savedModel = window.localStorage.getItem(modelStorageKey(savedProvider));
+        if (savedModel && modelsForProvider(savedProvider).some((m) => m.id === savedModel)) setModel(savedModel);
+      } else {
+        const savedModel = window.localStorage.getItem(modelStorageKey(providerProp ?? "openai"));
+        if (savedModel && modelsForProvider(providerProp ?? "openai").some((m) => m.id === savedModel)) setModel(savedModel);
+      }
     } catch {
       /* storage disabled — the session still works */
     }
     setKeyHydrated(true);
-  }, [apiKeyProp]);
+  }, [apiKeyProp, providerProp]);
 
   useEffect(() => {
     if (!keyHydrated || apiKeyProp !== undefined) return;
     try {
-      const value = apiKey.trim();
-      if (value) window.localStorage.setItem(KEY_STORAGE, value);
-      else window.localStorage.removeItem(KEY_STORAGE);
-      window.localStorage.setItem(MODEL_STORAGE, model);
+      for (const p of AI_PROVIDERS) {
+        const value = (keys[p.id] ?? "").trim();
+        if (value) window.localStorage.setItem(keyStorageKey(p.id), value);
+        else window.localStorage.removeItem(keyStorageKey(p.id));
+      }
+      window.localStorage.setItem(PROVIDER_STORAGE, provider);
+      window.localStorage.setItem(modelStorageKey(provider), model);
     } catch {
       /* ignore */
     }
-  }, [apiKey, model, keyHydrated, apiKeyProp]);
+  }, [keys, model, provider, keyHydrated, apiKeyProp]);
 
   // Load the most recent saved conversation for this admin.
   useEffect(() => {
@@ -283,7 +417,8 @@ export function AgentChat({
           message: text,
           history: history.slice(-12),
           context,
-          model,
+          provider: effectiveProvider,
+          model: effectiveModel,
           ...(effectiveMock ? { mock: true } : {}),
           ...(effectiveKey.trim() ? { apiKey: effectiveKey.trim() } : {}),
           ...(attachment
@@ -310,7 +445,7 @@ export function AgentChat({
         }
         const reply = String(data?.reply ?? "").trim() || "تم التنفيذ.";
         const actions: AgentAction[] = Array.isArray(data?.actions) ? (data.actions as AgentAction[]) : [];
-        const modelLabel = typeof data?.model === "string" ? data.model : model;
+        const modelLabel = typeof data?.model === "string" ? data.model : effectiveModel;
         const assistantMsg: ChatMessage = { id: nextId(), role: "assistant", content: reply, actions, model: modelLabel };
         setMessages((prev) => [...prev, assistantMsg]);
         void persistMessage(conversationId, {
@@ -332,7 +467,7 @@ export function AgentChat({
         if (fileRef.current) fileRef.current.value = "";
       }
     },
-    [apiKey, attachment, context, conversationId, effectiveKey, effectiveMock, input, messages, model, onActions, persistMessage, preview, sending],
+    [attachment, context, conversationId, effectiveKey, effectiveMock, effectiveModel, effectiveProvider, input, messages, onActions, persistMessage, preview, sending],
   );
 
   // The lessons board and studio can hand over a ready prompt via ?prompt=.
@@ -394,13 +529,29 @@ export function AgentChat({
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
+          {!preview && apiKeyProp === undefined && (
+            <select
+              aria-label="المزوّد"
+              value={provider}
+              onChange={(e) => {
+                const next = e.target.value as AiProvider;
+                setProvider(next);
+                setModel(window.localStorage.getItem(modelStorageKey(next)) || defaultModelFor(next));
+              }}
+              className="rounded-lg border border-white/10 bg-[#111821] px-2 py-1.5 text-[11px] font-bold text-exec-text focus:outline-none focus:ring-2 focus:ring-exec-gold/40"
+            >
+              {AI_PROVIDERS.map((p) => (
+                <option key={p.id} value={p.id}>{p.label}</option>
+              ))}
+            </select>
+          )}
           <select
             aria-label="النموذج"
-            value={model}
-            onChange={(e) => setModel(e.target.value as AiModel)}
+            value={effectiveModel}
+            onChange={(e) => setModel(e.target.value)}
             className="rounded-lg border border-white/10 bg-[#111821] px-2 py-1.5 text-[11px] font-bold text-exec-text focus:outline-none focus:ring-2 focus:ring-exec-gold/40"
           >
-            {AI_MODELS.map((m) => (
+            {modelsForProvider(effectiveProvider).map((m) => (
               <option key={m.id} value={m.id}>{m.label}</option>
             ))}
           </select>
@@ -409,7 +560,7 @@ export function AgentChat({
               type="button"
               onClick={() => setMock((v) => !v)}
               aria-pressed={mock}
-              title="تشغيل تجريبي بدون OpenAI وبدون تعديل البيانات"
+              title="تشغيل تجريبي بدون مزوّد وبدون تعديل البيانات"
               className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-bold transition-colors ${mock ? "border-amber-400/40 bg-amber-400/15 text-amber-300" : "border-white/10 bg-white/5 text-exec-muted hover:text-exec-text"}`}
             >
               {mock ? "وضع التجربة" : "تجربة"}
@@ -429,7 +580,7 @@ export function AgentChat({
 
       {!preview && apiKeyProp === undefined && !effectiveKey.trim() && !effectiveMock && (
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-400/20 bg-amber-400/10 px-4 py-2 text-[11px] text-amber-200">
-          <span>لا يوجد مفتاح OpenAI محفوظ في هذا المتصفح — سيعمل المفتاح الافتراضي للخادم إن وُجد.</span>
+          <span>لا يوجد مفتاح {providerInfo(effectiveProvider).label} محفوظ في هذا المتصفح — سيعمل المفتاح الافتراضي للخادم إن وُجد.</span>
           <Link href="/admin/curriculum/ai-studio" className="font-bold underline underline-offset-2">
             إعدادات الذكاء الاصطناعي
           </Link>

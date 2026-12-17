@@ -9,6 +9,11 @@ const env = {
   SUPABASE_URL: "https://db.local",
   SUPABASE_ANON_KEY: "anon-key",
   OPENAI_API_KEY: undefined,
+  GEMINI_API_KEY: undefined,
+  ANTHROPIC_API_KEY: undefined,
+  GROQ_API_KEY: undefined,
+  OPENROUTER_API_KEY: undefined,
+  DEEPSEEK_API_KEY: undefined,
 };
 
 globalThis.Deno = {
@@ -23,6 +28,7 @@ let isAdmin = true;
 let rpcStatus = 200;
 const requests = [];
 const openaiQueue = [];
+const providerQueue = [];
 
 const cycles = [{ id: "c1", name: "ابتدائي" }];
 const levels = [{ id: "l1", name: "السادس ابتدائي", cycle_id: "c1" }];
@@ -87,6 +93,17 @@ globalThis.fetch = async (url, init = {}) => {
   if (href === "https://api.openai.com/v1/responses") {
     return json(200, { output_text: "نص مستخرج" });
   }
+  if (
+    href.startsWith("https://generativelanguage.googleapis.com/") ||
+    href.startsWith("https://api.anthropic.com/") ||
+    href.startsWith("https://api.groq.com/") ||
+    href.startsWith("https://openrouter.ai/") ||
+    href.startsWith("https://api.deepseek.com/")
+  ) {
+    const next = providerQueue.shift();
+    if (!next) return json(500, { error: { message: "no scripted provider reply" } });
+    return next();
+  }
   throw new Error(`unexpected fetch: ${method} ${href}`);
 };
 
@@ -122,10 +139,26 @@ const openaiRequests = () => requests.filter((r) => r.url.startsWith("https://ap
 function reset() {
   requests.length = 0;
   openaiQueue.length = 0;
+  providerQueue.length = 0;
   isAdmin = true;
   rpcStatus = 200;
   env.OPENAI_API_KEY = undefined;
+  env.GEMINI_API_KEY = undefined;
+  env.ANTHROPIC_API_KEY = undefined;
+  env.GROQ_API_KEY = undefined;
+  env.OPENROUTER_API_KEY = undefined;
+  env.DEEPSEEK_API_KEY = undefined;
 }
+
+const providerRequests = () =>
+  requests.filter(
+    (r) =>
+      r.url.startsWith("https://generativelanguage.googleapis.com/") ||
+      r.url.startsWith("https://api.anthropic.com/") ||
+      r.url.startsWith("https://api.groq.com/") ||
+      r.url.startsWith("https://openrouter.ai/") ||
+      r.url.startsWith("https://api.deepseek.com/"),
+  );
 
 test("missing message and missing auth are rejected", async () => {
   reset();
@@ -191,7 +224,8 @@ test("key priority: body > header > env secret, and model is forwarded", async (
 
 test("OpenAI quota and invalid-key errors map to Arabic guidance", async () => {
   reset();
-  openaiQueue.push(() => json(429, { error: { message: "You exceeded your current quota", type: "insufficient_quota", code: "insufficient_quota" } }));
+  const quotaReply = () => json(429, { error: { message: "You exceeded your current quota", type: "insufficient_quota", code: "insufficient_quota" } });
+  openaiQueue.push(quotaReply, quotaReply);
   const quota = await call({ message: "اعرض", apiKey: "sk-x" });
   assert.equal(quota.status, 429);
   assert.equal(quota.body.error, "openai_quota");
@@ -338,4 +372,205 @@ test("missing subject or ambiguous lesson returns an unsuccessful action", async
   assert.equal(res.status, 200);
   assert.deepEqual(res.body.actions.map((a) => a.ok), [false, false]);
   assert.equal(dbRequests().filter((r) => r.method === "POST" && r.url.includes("/units")).length, 0);
+});
+
+// --- Multi-provider support -------------------------------------------------
+const openAiCompatText = (text) => () => json(200, { choices: [{ message: { role: "assistant", content: text } }] });
+const openAiCompatTool = (name, args = {}) => () =>
+  json(200, {
+    choices: [{ message: { role: "assistant", content: null, tool_calls: [{ id: "call_1", type: "function", function: { name, arguments: JSON.stringify(args) } }] } }],
+  });
+
+const PROVIDER_CASES = [
+  {
+    id: "openai",
+    label: "OpenAI",
+    model: "gpt-4o-mini",
+    url: "https://api.openai.com/v1/chat/completions",
+    header: "Authorization",
+    headerValue: (key) => `Bearer ${key}`,
+    text: openAiCompatText,
+    tool: openAiCompatTool,
+    enqueue: (...items) => openaiQueue.push(...items),
+  },
+  {
+    id: "gemini",
+    label: "Gemini",
+    model: "gemini-2.0-flash",
+    url: "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent",
+    header: "x-goog-api-key",
+    headerValue: (key) => key,
+    text: (text) => () => json(200, { candidates: [{ content: { parts: [{ text }] } }] }),
+    tool: (name, args = {}) => () => json(200, { candidates: [{ content: { parts: [{ functionCall: { name, args } }] } }] }),
+    enqueue: (...items) => providerQueue.push(...items),
+  },
+  {
+    id: "anthropic",
+    label: "Anthropic Claude",
+    model: "claude-haiku-4-5",
+    url: "https://api.anthropic.com/v1/messages",
+    header: "x-api-key",
+    headerValue: (key) => key,
+    text: (text) => () => json(200, { content: [{ type: "text", text }] }),
+    tool: (name, args = {}) => () => json(200, { content: [{ type: "tool_use", id: "toolu_1", name, input: args }] }),
+    enqueue: (...items) => providerQueue.push(...items),
+  },
+  {
+    id: "groq",
+    label: "Groq",
+    model: "llama-3.3-70b-versatile",
+    url: "https://api.groq.com/openai/v1/chat/completions",
+    header: "Authorization",
+    headerValue: (key) => `Bearer ${key}`,
+    text: openAiCompatText,
+    tool: openAiCompatTool,
+    enqueue: (...items) => providerQueue.push(...items),
+  },
+  {
+    id: "openrouter",
+    label: "OpenRouter",
+    model: "openai/gpt-4o-mini",
+    url: "https://openrouter.ai/api/v1/chat/completions",
+    header: "Authorization",
+    headerValue: (key) => `Bearer ${key}`,
+    text: openAiCompatText,
+    tool: openAiCompatTool,
+    enqueue: (...items) => providerQueue.push(...items),
+  },
+  {
+    id: "deepseek",
+    label: "DeepSeek",
+    model: "deepseek-chat",
+    url: "https://api.deepseek.com/v1/chat/completions",
+    header: "Authorization",
+    headerValue: (key) => `Bearer ${key}`,
+    text: openAiCompatText,
+    tool: openAiCompatTool,
+    enqueue: (...items) => providerQueue.push(...items),
+  },
+];
+
+for (const c of PROVIDER_CASES) {
+  const ownRequests = () =>
+    requests.filter((r) =>
+      (c.id === "openai" ? r.url.startsWith("https://api.openai.com/") : providerRequests().includes(r)) &&
+      !r.url.startsWith("https://api.openai.com/v1/responses") &&
+      !(c.id !== "openai" && r.url.startsWith("https://api.openai.com/")),
+    );
+
+  test(`${c.id}: plain text reply with default model and key header`, async () => {
+    reset();
+    c.enqueue(c.text("مرحباً من " + c.label));
+    const res = await call({ message: "مرحبا", provider: c.id, apiKey: "key-" + c.id });
+    assert.equal(res.status, 200);
+    assert.equal(res.body.mode, c.id);
+    assert.equal(res.body.model, c.model);
+    assert.equal(res.body.reply, "مرحباً من " + c.label);
+    const sent = ownRequests();
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].url, c.url);
+    assert.equal(sent[0].headers[c.header], c.headerValue("key-" + c.id));
+  });
+
+  test(`${c.id}: tool call round-trip returns an action`, async () => {
+    reset();
+    c.enqueue(c.tool("list_curriculum", { subject: "التربية الإسلامية" }), c.text("هذه الشجرة."));
+    const res = await call({ message: "اعرض المنهج", provider: c.id, apiKey: "key-" + c.id });
+    assert.equal(res.status, 200);
+    assert.equal(res.body.reply, "هذه الشجرة.");
+    assert.equal(res.body.actions.length, 1);
+    assert.equal(res.body.actions[0].tool, "list_curriculum");
+    assert.equal(res.body.actions[0].ok, true);
+  });
+
+  test(`${c.id}: 429 quota error names the provider and suggests switching`, async () => {
+    reset();
+    const quota = () => json(429, { error: { message: "You exceeded your current quota", type: "insufficient_quota" } });
+    c.enqueue(quota, quota);
+    const res = await call({ message: "اعرض", provider: c.id, apiKey: "key-" + c.id });
+    assert.equal(res.status, 429);
+    assert.equal(res.body.error, `${c.id}_quota`);
+    assert.match(res.body.message, new RegExp(c.label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+    assert.match(res.body.message, /مفتاحاً آخر|اختر مزوّداً آخر/);
+  });
+
+  test(`${c.id}: missing key returns 503 naming the provider`, async () => {
+    reset();
+    const res = await call({ message: "اعرض", provider: c.id });
+    assert.equal(res.status, 503);
+    assert.equal(res.body.error, `${c.id}_key_missing`);
+    assert.match(res.body.message, new RegExp(`مفتاح ${c.label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`));
+  });
+}
+
+test("unknown provider is rejected with 400", async () => {
+  reset();
+  const res = await call({ message: "اعرض", provider: "nope", apiKey: "k" });
+  assert.equal(res.status, 400);
+  assert.equal(res.body.error, "unknown_provider");
+});
+
+test("mock mode works with a non-OpenAI provider and calls no endpoint", async () => {
+  reset();
+  const res = await call({ message: "أنشئ وحدة", provider: "gemini", mock: true });
+  assert.equal(res.status, 200);
+  assert.equal(res.body.mode, "mock");
+  assert.equal(res.body.model, "gemini-2.0-flash");
+  assert.match(res.body.reply, /بدون مزوّد/);
+  assert.equal(providerRequests().length, 0);
+  assert.equal(openaiRequests().length, 0);
+});
+
+test("provider env key is used when the request sends no key", async () => {
+  reset();
+  env.GEMINI_API_KEY = "gemini-env-key";
+  providerQueue.push(PROVIDER_CASES.find((c) => c.id === "gemini").text("تم"));
+  const res = await call({ message: "مرحبا", provider: "gemini" });
+  assert.equal(res.status, 200);
+  assert.equal(providerRequests()[0].headers["x-goog-api-key"], "gemini-env-key");
+});
+
+test("Gemini extracts an uploaded PDF inline before answering", async () => {
+  reset();
+  providerQueue.push(
+    () => json(200, { candidates: [{ content: { parts: [{ text: "نص مستخرج من PDF" }] } }] }),
+    () => json(200, { candidates: [{ content: { parts: [{ text: "فهمت الملف." }] } }] }),
+  );
+  const res = await call({
+    message: "لخص الملف",
+    provider: "gemini",
+    apiKey: "g-key",
+    fileName: "src.pdf",
+    fileMime: "application/pdf",
+    fileBase64: Buffer.from("%PDF-1.4 fake").toString("base64"),
+  });
+  assert.equal(res.status, 200);
+  const sent = providerRequests();
+  assert.equal(sent.length, 2);
+  const inlinePart = sent[0].body.contents[0].parts.find((p) => p.inline_data);
+  assert.equal(inlinePart.inline_data.mime_type, "application/pdf");
+  assert.match(sent[1].body.contents.at(-1).parts.at(-1).text, /نص مستخرج من PDF/);
+});
+
+test("PDF upload is rejected clearly on a provider without file support", async () => {
+  reset();
+  const res = await call({
+    message: "لخص الملف",
+    provider: "anthropic",
+    apiKey: "a-key",
+    fileName: "src.pdf",
+    fileMime: "application/pdf",
+    fileBase64: Buffer.from("%PDF-1.4 fake").toString("base64"),
+  });
+  assert.equal(res.status, 422);
+  assert.equal(res.body.error, "source_extract_unsupported");
+  assert.match(res.body.message, /Anthropic Claude/);
+  assert.match(res.body.message, /OpenAI أو Gemini/);
+  assert.equal(providerRequests().length, 0);
+});
+
+test("a provider that does not support tools is rejected with Arabic guidance", async () => {
+  const { assertToolsSupported, PROVIDERS } = await import("../_shared/ai-providers.ts");
+  const noTools = { ...PROVIDERS.groq, supportsTools: false };
+  assert.throws(() => assertToolsSupported(noTools), /لا يدعم استدعاء الأدوات/);
 });

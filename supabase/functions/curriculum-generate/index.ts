@@ -19,6 +19,18 @@
 // and honors body.mock=true for a dry-run that exercises the DB/UI flow.
 
 import { validateCurriculumBundle, type AuditResult, UNDEFINED_PLACEHOLDER, PROPOSAL_LABEL } from "../_shared/curriculum-validator.ts";
+import {
+  PROVIDERS,
+  ProviderError,
+  chat,
+  extractTextFromFile,
+  missingKeyMessage,
+  parseJsonContent,
+  providerErrorMessage,
+  resolveModel,
+  resolveProvider,
+  type ProviderId,
+} from "../_shared/ai-providers.ts";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -26,33 +38,8 @@ const CORS = {
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 
-// Models the studio offers; anything else falls back to the cheap default so a
-// typo cannot turn into a 400 from OpenAI.
-const MODELS = ["gpt-4o-mini", "gpt-4o"] as const;
-type Model = (typeof MODELS)[number];
-const DEFAULT_MODEL: Model = "gpt-4o-mini";
-
-// Both are fixed from the studio's AI settings panel, without a redeploy.
-const QUOTA_MESSAGE = "انتهت صلاحية أو رصيد هذا المفتاح (429 Quota Exhausted). يرجى إدخال مفتاح جديد في الإعدادات.";
-const INVALID_KEY_MESSAGE = "المفتاح المدخل غير صالح (401 Unauthorized). يرجى التحقق منه أو إدخال مفتاح جديد في الإعدادات.";
-
-// OpenAI answers a key it will not accept with a status code; each code maps to
-// the Arabic guidance the studio shows and to the error code it reacts to, so the
-// admin knows which fix to apply and the banner can offer the key shortcut.
-const KEY_GUIDANCE: Record<number, { code: string; message: string }> = {
-  401: { code: "openai_error", message: INVALID_KEY_MESSAGE },
-  403: { code: "openai_error", message: INVALID_KEY_MESSAGE },
-  429: { code: "openai_quota_exhausted", message: QUOTA_MESSAGE },
-};
-
-function keyErrorMessage(status: number, detail: string): string {
-  const guidance = KEY_GUIDANCE[status];
-  return guidance ? `${guidance.message} — ${detail}` : detail;
-}
-
-function keyErrorCode(status: number): string {
-  return KEY_GUIDANCE[status]?.code ?? "openai_error";
-}
+// Provider, model and key guidance come from _shared/ai-providers.ts; OpenAI
+// stays the default when the request sends no provider.
 
 interface GenerateRequest {
   lessonId?: string;
@@ -69,6 +56,7 @@ interface GenerateRequest {
   mock?: boolean;
   apiKey?: string;
   model?: string;
+  provider?: string;
 }
 
 // Text of the audited benchmark lesson, used by the mock dry-run when the
@@ -85,71 +73,32 @@ const MOCK_SOURCE_TEXT = `سورة الفاتحة
 
 const EXTRACT_PROMPT = `استخرج النص الكامل من الملف المرفق حرفياً كما هو مكتوب، دون شرح أو تلخيص أو تعليق. إن كان عربياً فاكتبه بخطّه الأصلي واحفظ ترتيب الأسطر والعناوين. أعد النص المستخرج فقط.`;
 
-// OpenAI's own reason for a failed call, so the studio shows "no credits" or a
-// bad-model error instead of a bare HTTP code.
-async function openaiReason(res: Response): Promise<string> {
-  try {
-    const body = await res.text();
-    const parsed = JSON.parse(body);
-    return String(parsed?.error?.message || parsed?.error?.code || body).slice(0, 240);
-  } catch {
-    return "تعذّر قراءة ردّ OpenAI.";
-  }
-}
-
-// Pulls the source text out of an uploaded PDF or image before generation.
-async function extractSourceText(
-  openaiKey: string,
-  model: Model,
-  file: { base64: string; mime: string; name: string },
-): Promise<string> {
-  const isPdf = file.mime === "application/pdf" || /\.pdf$/i.test(file.name);
-  if (isPdf) {
-    const res = await fetch("https://api.openai.com/v1/responses", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${openaiKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        model,
-        input: [
-          {
-            role: "user",
-            content: [
-              { type: "input_text", text: EXTRACT_PROMPT },
-              { type: "input_file", filename: file.name, file_data: `data:application/pdf;base64,${file.base64}` },
-            ],
-          },
-        ],
-      }),
+function providerErrorResponse(err: ProviderError, provider: ProviderId) {
+  if (err.kind === "key") {
+    return json(401, {
+      error: `${provider}_error`,
+      message: providerErrorMessage("key", provider, err.status),
+      detail: err.detail,
     });
-    if (!res.ok) {
-      throw new Error(`openai_pdf_extract_failed: ${keyErrorMessage(res.status, await openaiReason(res))}`);
-    }
-    const payload = await res.json();
-    return typeof payload?.output_text === "string" ? payload.output_text.trim() : "";
   }
-
-  const res = await fetch("https://api.openai.com/v1/chat/completions", {
-    method: "POST",
-    headers: { Authorization: `Bearer ${openaiKey}`, "Content-Type": "application/json" },
-    body: JSON.stringify({
-      model,
-      messages: [
-        {
-          role: "user",
-          content: [
-            { type: "text", text: EXTRACT_PROMPT },
-            { type: "image_url", image_url: { url: `data:${file.mime || "image/jpeg"};base64,${file.base64}` } },
-          ],
-        },
-      ],
-    }),
+  if (err.kind === "quota") {
+    return json(429, {
+      error: `${provider}_quota_exhausted`,
+      message: providerErrorMessage("quota", provider, err.status),
+      detail: err.detail,
+    });
+  }
+  if (err.kind === "files_unsupported") {
+    return json(422, {
+      error: "source_extract_unsupported",
+      message: providerErrorMessage("files_unsupported", provider, err.status),
+    });
+  }
+  return json(502, {
+    error: `${provider}_error`,
+    message: providerErrorMessage("other", provider, err.status),
+    detail: err.detail,
   });
-  if (!res.ok) {
-    throw new Error(`openai_image_extract_failed: ${keyErrorMessage(res.status, await openaiReason(res))}`);
-  }
-  const payload = await res.json();
-  const content = payload?.choices?.[0]?.message?.content;
-  return typeof content === "string" ? content.trim() : "";
 }
 
 const SYSTEM_PROMPT = `أنت مُهندسُ مقرراتٍ مغربي. من النص المصدر المُعطى فقط:
@@ -395,32 +344,46 @@ Deno.serve(async (req: Request) => {
   let sourceText = body.sourceText?.trim() ?? "";
   if (!sourceText && !uploadedFile) return json(400, { error: "source_text_required", message: "النص المصدر مطلوب." });
 
-  // BYOK: a key pasted in the studio wins over the project secret, so an
-  // exhausted key is replaced from the UI without redeploying the function.
+  const provider = resolveProvider(body.provider);
+  if (!provider) {
+    return json(400, { error: "unknown_provider", message: "مزوّد الذكاء الاصطناعي غير معروف — اختر مزوّداً من إعدادات الذكاء الاصطناعي." });
+  }
+  const providerInfo = PROVIDERS[provider];
+
   // Mock mode must win over any key: the studio's dry run is what an admin uses
   // to try the flow when the saved key is out of quota.
   if (body.mock) {
     const bundle = mockBundle(body);
     const audit = validateCurriculumBundle({ lessonId: body.lessonId ?? "mock", sourceText: sourceText || MOCK_SOURCE_TEXT, ...bundle });
-    return json(200, { mode: "mock", model: DEFAULT_MODEL, bundle, audit });
+    return json(200, { mode: "mock", model: resolveModel(provider, body.model), bundle, audit });
   }
 
-  const openaiKey =
-    body.apiKey?.trim() || req.headers.get("x-custom-api-key")?.trim() || Deno.env.get("OPENAI_API_KEY") || "";
-  if (!openaiKey) {
+  // BYOK: a key pasted in the studio wins over the project secret for the
+  // selected provider, so an exhausted key is replaced from the UI without
+  // redeploying the function.
+  const apiKey =
+    body.apiKey?.trim() || req.headers.get("x-custom-api-key")?.trim() || Deno.env.get(providerInfo.envKey) || "";
+  if (!apiKey) {
     return json(503, {
-      error: "openai_key_missing",
-      message: "مفتاح OpenAI غير مهيأ في Supabase Secrets — شغّل: supabase secrets set OPENAI_API_KEY=\"sk-...\" أو أضف مفتاحاً من إعدادات الذكاء الاصطناعي في الاستوديو، أو استعمل وضع التجربة (Mock).",
+      error: `${provider}_key_missing`,
+      message: missingKeyMessage(provider),
     });
   }
 
-  const model: Model = MODELS.includes(body.model as Model) ? (body.model as Model) : DEFAULT_MODEL;
+  const model = resolveModel(provider, body.model);
 
   if (uploadedFile) {
     try {
-      const extracted = await extractSourceText(openaiKey, model, uploadedFile);
+      const extracted = await extractTextFromFile({
+        provider,
+        apiKey,
+        model,
+        file: uploadedFile,
+        prompt: EXTRACT_PROMPT,
+      });
       if (extracted) sourceText = sourceText ? `${sourceText}\n${extracted}` : extracted;
     } catch (err) {
+      if (err instanceof ProviderError) return providerErrorResponse(err, provider);
       return json(502, {
         error: "source_extract_failed",
         message: `تعذّر استخراج النص من الملف المرفق: ${err instanceof Error ? err.message : String(err)}`,
@@ -435,43 +398,34 @@ Deno.serve(async (req: Request) => {
   }
 
   try {
-    const res = await fetch("https://api.openai.com/v1/chat/completions", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${openaiKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        model,
-        response_format: RESPONSE_SCHEMA,
-        messages: [
-          { role: "system", content: SYSTEM_PROMPT },
-          {
-            role: "user",
-            content: JSON.stringify({
-              lessonId: body.lessonId,
-              stage: body.stage,
-              level: body.level,
-              subject: body.subject,
-              unit: body.unit,
-              entry: body.entry,
-              preset: body.preset,
-              sourceText,
-            }),
-          },
-        ],
-      }),
+    const reply = await chat({
+      provider,
+      apiKey,
+      model,
+      json: true,
+      responseSchema: { name: RESPONSE_SCHEMA.name, schema: RESPONSE_SCHEMA.schema },
+      messages: [
+        { role: "system", content: SYSTEM_PROMPT },
+        {
+          role: "user",
+          content: JSON.stringify({
+            lessonId: body.lessonId,
+            stage: body.stage,
+            level: body.level,
+            subject: body.subject,
+            unit: body.unit,
+            entry: body.entry,
+            preset: body.preset,
+            sourceText,
+          }),
+        },
+      ],
     });
-    if (!res.ok) {
-      const detail = await openaiReason(res);
-      return json(502, {
-        error: keyErrorCode(res.status),
-        message: keyErrorMessage(res.status, "فشل نداء OpenAI."),
-        detail,
-      });
-    }
-    const data = await res.json();
-    const bundle = JSON.parse(data.choices[0].message.content);
-    const audit: AuditResult = validateCurriculumBundle({ lessonId: body.lessonId ?? "generated", sourceText, ...bundle });
-    return json(200, { mode: "openai", model, bundle, audit });
+    const bundle = parseJsonContent(reply.content);
+    const audit: AuditResult = validateCurriculumBundle({ lessonId: body.lessonId ?? "generated", sourceText, ...(bundle as Record<string, unknown>) });
+    return json(200, { mode: provider, model, bundle, audit });
   } catch (err) {
+    if (err instanceof ProviderError) return providerErrorResponse(err, provider);
     return json(500, { error: "generation_failed", message: "فشل توليد الدرس.", detail: String(err) });
   }
 });
