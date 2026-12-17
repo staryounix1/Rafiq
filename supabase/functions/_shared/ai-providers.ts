@@ -266,6 +266,52 @@ async function requestJson(
 }
 
 // ---------------------------------------------------------------------------
+// Key check: validates a provider key against its models endpoint and returns
+// the chat-capable model ids that key can use.
+// ---------------------------------------------------------------------------
+const NON_CHAT_MODEL = /embed|moderation|whisper|tts|dall-e|imagen|veo|audio|realtime|transcribe|sora|search-preview|computer-use/i;
+const MAX_DISCOVERED_MODELS = 60;
+
+export type KeyCheckOptions = { provider: ProviderId; apiKey: string; fetchImpl?: FetchImpl };
+
+export async function checkKey(opts: KeyCheckOptions): Promise<string[]> {
+  const info = PROVIDERS[opts.provider];
+  const fetchImpl = opts.fetchImpl ?? fetch;
+  const headers: Record<string, string> = {};
+  let url = `${info.apiBase}/models`;
+  if (info.id === "gemini") {
+    headers["x-goog-api-key"] = opts.apiKey;
+    url = `${info.apiBase}/models?pageSize=200`;
+  } else if (info.id === "anthropic") {
+    headers["x-api-key"] = opts.apiKey;
+    headers["anthropic-version"] = "2023-06-01";
+  } else {
+    headers.Authorization = `Bearer ${opts.apiKey}`;
+  }
+  // OpenRouter's /models listing is public, so /key is what proves the key works.
+  if (info.id === "openrouter") {
+    await requestJson(info.id, `${info.apiBase}/key`, { method: "GET", headers }, 15_000, fetchImpl);
+  }
+  const data = (await requestJson(info.id, url, { method: "GET", headers }, 15_000, fetchImpl)) as {
+    data?: { id?: unknown }[];
+    models?: { name?: unknown; supportedGenerationMethods?: unknown }[];
+  };
+  let ids: string[] = [];
+  if (info.id === "gemini") {
+    ids = (Array.isArray(data?.models) ? data.models : [])
+      .filter((m) => !Array.isArray(m?.supportedGenerationMethods) || m.supportedGenerationMethods.includes("generateContent"))
+      .map((m) => String(m?.name ?? "").replace(/^models\//, ""))
+      .filter(Boolean);
+  } else {
+    ids = (Array.isArray(data?.data) ? data.data : []).map((m) => String(m?.id ?? "")).filter(Boolean);
+  }
+  ids = [...new Set(ids)].filter((id) => !NON_CHAT_MODEL.test(id)).sort();
+  const supported = info.models;
+  const ordered = [...supported.filter((s) => ids.includes(s)), ...ids.filter((id) => !supported.includes(id))];
+  return ordered.slice(0, MAX_DISCOVERED_MODELS);
+}
+
+// ---------------------------------------------------------------------------
 // OpenAI-compatible adapters (OpenAI, Groq, OpenRouter, DeepSeek)
 // ---------------------------------------------------------------------------
 function toOpenAiMessages(messages: AiMessage[]): Record<string, unknown>[] {

@@ -20,6 +20,7 @@ import {
   ProviderError,
   assertToolsSupported,
   chat,
+  checkKey,
   extractTextFromFile,
   missingKeyMessage,
   providerErrorMessage,
@@ -221,6 +222,7 @@ type AgentRequest = {
   provider?: string;
   model?: string;
   mock?: boolean;
+  action?: string;
 };
 
 type Env = { get: (key: string) => string | undefined };
@@ -641,9 +643,6 @@ async function handle(req: Request, env: Env): Promise<Response> {
     return json(400, { error: "invalid_json" });
   }
 
-  const message = body.message?.trim() ?? "";
-  if (!message) return json(400, { error: "message_required", message: "الرسالة مطلوبة." });
-
   const authHeader = req.headers.get("Authorization") ?? "";
   if (!authHeader.startsWith("Bearer ")) {
     return json(401, { error: "unauthorized", message: "يجب تسجيل الدخول كمشرف." });
@@ -669,8 +668,61 @@ async function handle(req: Request, env: Env): Promise<Response> {
   const providerInfo = PROVIDERS[provider];
   const model = resolveModel(provider, body.model);
 
+  const providerErrorResponse = (err: ProviderError) => {
+    if (err.kind === "files_unsupported") {
+      return json(422, {
+        ok: false,
+        error: "source_extract_unsupported",
+        message: providerErrorMessage("files_unsupported", provider, err.status),
+      });
+    }
+    const status = err.kind === "key" ? 401 : err.kind === "quota" ? 429 : 502;
+    const error = err.kind === "quota" ? `${provider}_quota` : `${provider}_error`;
+    return json(status, {
+      ok: false,
+      error,
+      message: providerErrorMessage(err.kind === "key" ? "key" : err.kind === "quota" ? "quota" : "other", provider, err.status),
+      ...(err.detail ? { detail: err.detail } : {}),
+    });
+  };
+
+  const apiKey =
+    body.apiKey?.trim() || req.headers.get("x-custom-api-key")?.trim() || env.get(providerInfo.envKey) || "";
+
+  if (body.action === "check_key") {
+    if (!apiKey) {
+      return json(503, {
+        ok: false,
+        error: `${provider}_key_missing`,
+        message: missingKeyMessage(provider),
+      });
+    }
+    try {
+      const models = await checkKey({ provider, apiKey });
+      return json(200, { ok: true, provider, models });
+    } catch (err) {
+      if (err instanceof ProviderError) return providerErrorResponse(err);
+      return json(502, {
+        ok: false,
+        error: `${provider}_error`,
+        message: `خطأ من ${providerInfo.label}: ${err instanceof Error ? err.message : String(err)}`,
+      });
+    }
+  }
+
+  const message = body.message?.trim() ?? "";
+  if (!message) return json(400, { error: "message_required", message: "الرسالة مطلوبة." });
+
   if (body.mock) {
     return json(200, { mode: "mock", model, reply: mockReply(message, body.context), actions: [] });
+  }
+
+  if (!apiKey) {
+    return json(503, {
+      ok: false,
+      error: `${provider}_key_missing`,
+      message: missingKeyMessage(provider),
+    });
   }
 
   if (!providerInfo.supportsTools) {
@@ -682,31 +734,6 @@ async function handle(req: Request, env: Env): Promise<Response> {
       }
     }
   }
-
-  const apiKey =
-    body.apiKey?.trim() || req.headers.get("x-custom-api-key")?.trim() || env.get(providerInfo.envKey) || "";
-  if (!apiKey) {
-    return json(503, {
-      error: `${provider}_key_missing`,
-      message: missingKeyMessage(provider),
-    });
-  }
-
-  const providerErrorResponse = (err: ProviderError) => {
-    if (err.kind === "files_unsupported") {
-      return json(422, {
-        error: "source_extract_unsupported",
-        message: providerErrorMessage("files_unsupported", provider, err.status),
-      });
-    }
-    const status = err.kind === "key" ? 401 : err.kind === "quota" ? 429 : 502;
-    const error = err.kind === "quota" ? `${provider}_quota` : `${provider}_error`;
-    return json(status, {
-      error,
-      message: providerErrorMessage(err.kind === "key" ? "key" : err.kind === "quota" ? "quota" : "other", provider, err.status),
-      ...(err.detail ? { detail: err.detail } : {}),
-    });
-  };
 
   let attachmentText = "";
   if (body.fileBase64) {

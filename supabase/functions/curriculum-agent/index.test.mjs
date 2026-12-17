@@ -29,6 +29,7 @@ let rpcStatus = 200;
 const requests = [];
 const openaiQueue = [];
 const providerQueue = [];
+const modelsQueue = [];
 
 const cycles = [{ id: "c1", name: "ابتدائي" }];
 const levels = [{ id: "l1", name: "السادس ابتدائي", cycle_id: "c1" }];
@@ -93,6 +94,21 @@ globalThis.fetch = async (url, init = {}) => {
   if (href === "https://api.openai.com/v1/responses") {
     return json(200, { output_text: "نص مستخرج" });
   }
+  if (href === "https://api.openai.com/v1/models") {
+    const next = modelsQueue.shift();
+    if (!next) {
+      return json(200, {
+        data: [
+          { id: "gpt-4o-mini" },
+          { id: "gpt-4o" },
+          { id: "text-embedding-3-small" },
+          { id: "whisper-1" },
+          { id: "gpt-5-mini" },
+        ],
+      });
+    }
+    return next();
+  }
   if (
     href.startsWith("https://generativelanguage.googleapis.com/") ||
     href.startsWith("https://api.anthropic.com/") ||
@@ -140,6 +156,7 @@ function reset() {
   requests.length = 0;
   openaiQueue.length = 0;
   providerQueue.length = 0;
+  modelsQueue.length = 0;
   isAdmin = true;
   rpcStatus = 200;
   env.OPENAI_API_KEY = undefined;
@@ -573,4 +590,60 @@ test("a provider that does not support tools is rejected with Arabic guidance", 
   const { assertToolsSupported, PROVIDERS } = await import("../_shared/ai-providers.ts");
   const noTools = { ...PROVIDERS.groq, supportsTools: false };
   assert.throws(() => assertToolsSupported(noTools), /لا يدعم استدعاء الأدوات/);
+});
+test("check_key lists the provider's chat models and puts supported ones first", async () => {
+  reset();
+  const res = await call({ action: "check_key", provider: "openai", apiKey: "sk-test" });
+  assert.equal(res.status, 200);
+  assert.equal(res.body.ok, true);
+  assert.deepEqual(res.body.models, ["gpt-4o-mini", "gpt-4o", "gpt-5-mini"]);
+  const req = openaiRequests().find((r) => r.url.endsWith("/models"));
+  assert.equal(req.method, "GET");
+  assert.equal(req.headers.Authorization, "Bearer sk-test");
+});
+
+test("check_key rejects a key the provider refuses with an Arabic message", async () => {
+  reset();
+  modelsQueue.push(() => json(401, { error: { message: "Incorrect API key provided" } }));
+  const res = await call({ action: "check_key", provider: "openai", apiKey: "sk-bad" });
+  assert.equal(res.status, 401);
+  assert.equal(res.body.ok, false);
+  assert.match(res.body.message, /OpenAI/);
+});
+
+test("check_key works without a body key when the env secret is set", async () => {
+  reset();
+  env.GEMINI_API_KEY = "gm-env";
+  providerQueue.push(() =>
+    json(200, {
+      models: [
+        { name: "models/gemini-2.0-flash", supportedGenerationMethods: ["generateContent"] },
+        { name: "models/text-embedding-004", supportedGenerationMethods: ["embedContent"] },
+      ],
+    }),
+  );
+  const res = await call({ action: "check_key", provider: "gemini" });
+  assert.equal(res.status, 200);
+  assert.deepEqual(res.body.models, ["gemini-2.0-flash"]);
+  const req = providerRequests()[0];
+  assert.match(req.url, /\/models\?pageSize=200$/);
+  assert.equal(req.headers["x-goog-api-key"], "gm-env");
+});
+
+test("check_key with no key anywhere answers 503 key_missing", async () => {
+  reset();
+  const res = await call({ action: "check_key", provider: "openai" });
+  assert.equal(res.status, 503);
+  assert.equal(res.body.error, "openai_key_missing");
+});
+
+test("check_key on openrouter validates the key via /key before listing", async () => {
+  reset();
+  providerQueue.push(() => json(200, { data: { label: "my key" } }));
+  providerQueue.push(() => json(200, { data: [{ id: "openai/gpt-4o-mini" }, { id: "anthropic/claude-3.5-sonnet" }] }));
+  const res = await call({ action: "check_key", provider: "openrouter", apiKey: "or-test" });
+  assert.equal(res.status, 200);
+  assert.equal(providerRequests()[0].url, "https://openrouter.ai/api/v1/key");
+  assert.equal(providerRequests()[1].url, "https://openrouter.ai/api/v1/models");
+  assert.equal(res.body.models.length, 2);
 });

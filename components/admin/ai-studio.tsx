@@ -196,17 +196,46 @@ export function AiStudio({ preview = false }: { preview?: boolean }) {
   const [apiKeys, setApiKeys] = useState<Record<string, string>>({});
   const [showKey, setShowKey] = useState(false);
   const [model, setModel] = useState("gpt-4o-mini");
-  const [keyHydrated, setKeyHydrated] = useState(false);
+  const [saved, setSaved] = useState<{ provider: AiProvider; model: string; apiKeys: Record<string, string> }>({
+    provider: "openai",
+    model: "gpt-4o-mini",
+    apiKeys: {},
+  });
+  const [saveNotice, setSaveNotice] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
+  const [keyCheck, setKeyCheck] = useState<
+    { kind: "idle" } | { kind: "busy"; provider: AiProvider } | { kind: "ok"; provider: AiProvider; models: string[] } | { kind: "error"; provider: AiProvider; message: string }
+  >({ kind: "idle" });
   const keyInputRef = useRef<HTMLInputElement | null>(null);
 
   const currentProvider = providerInfo(provider);
   const apiKey = apiKeys[provider] ?? "";
-  const setApiKey = (value: string) => setApiKeys((prev) => ({ ...prev, [provider]: value }));
+  const setApiKey = (value: string) => {
+    setApiKeys((prev) => ({ ...prev, [provider]: value }));
+    setSaveNotice(null);
+  };
   const providerModels = modelsForProvider(provider);
+  const trimmedKeys = useMemo(() => {
+    const out: Record<string, string> = {};
+    for (const p of AI_PROVIDERS) {
+      const value = (apiKeys[p.id] ?? "").trim();
+      if (value) out[p.id] = value;
+    }
+    return out;
+  }, [apiKeys]);
+  const dirty =
+    provider !== saved.provider ||
+    model !== saved.model ||
+    AI_PROVIDERS.some((p) => (trimmedKeys[p.id] ?? "") !== (saved.apiKeys[p.id] ?? ""));
 
   function chooseProvider(next: AiProvider) {
+    if (next !== provider) setKeyCheck({ kind: "idle" });
     setProvider(next);
     setModel(defaultModelFor(next));
+    setSaveNotice(null);
+  }
+  function chooseModel(next: string) {
+    setModel(next);
+    setSaveNotice(null);
   }
 
   // Restore the saved provider, model and per-provider keys after mount
@@ -215,8 +244,8 @@ export function AiStudio({ preview = false }: { preview?: boolean }) {
     try {
       const loaded: Record<string, string> = {};
       for (const p of AI_PROVIDERS) {
-        const saved = window.localStorage.getItem(keyStorageKey(p.id));
-        if (saved) loaded[p.id] = saved;
+        const stored = window.localStorage.getItem(keyStorageKey(p.id));
+        if (stored) loaded[p.id] = stored;
       }
       // Migrate the single OpenAI key saved by older builds.
       const legacy = window.localStorage.getItem(LEGACY_KEY_STORAGE);
@@ -230,16 +259,18 @@ export function AiStudio({ preview = false }: { preview?: boolean }) {
       const nextProvider: AiProvider = isAiProvider(savedProvider) ? savedProvider : "openai";
       setProvider(nextProvider);
       const savedModel = window.localStorage.getItem(modelStorageKey(nextProvider));
-      if (savedModel && modelsForProvider(nextProvider).some((m) => m.id === savedModel)) setModel(savedModel);
-      else setModel(defaultModelFor(nextProvider));
+      const nextModel =
+        savedModel && modelsForProvider(nextProvider).some((m) => m.id === savedModel)
+          ? savedModel
+          : defaultModelFor(nextProvider);
+      setModel(nextModel);
+      setSaved({ provider: nextProvider, model: nextModel, apiKeys: loaded });
     } catch {
       /* private mode / storage disabled — the field still works for this session */
     }
-    setKeyHydrated(true);
   }, []);
 
-  useEffect(() => {
-    if (!keyHydrated) return;
+  function saveSettings() {
     try {
       for (const p of AI_PROVIDERS) {
         const value = (apiKeys[p.id] ?? "").trim();
@@ -248,10 +279,48 @@ export function AiStudio({ preview = false }: { preview?: boolean }) {
       }
       window.localStorage.setItem(PROVIDER_STORAGE, provider);
       window.localStorage.setItem(modelStorageKey(provider), model);
+      setSaved({ provider, model, apiKeys: trimmedKeys });
+      setSaveNotice({ kind: "ok", text: "تم حفظ التعديلات في هذا المتصفح." });
     } catch {
-      /* ignore: the key stays in memory only */
+      setSaveNotice({ kind: "error", text: "تعذّر الحفظ: المتصفح يمنع التخزين المحلي." });
     }
-  }, [apiKeys, provider, model, keyHydrated]);
+  }
+
+  async function checkProviderKey() {
+    const target = provider;
+    setKeyCheck({ kind: "busy", provider: target });
+    try {
+      const body: Record<string, unknown> = { action: "check_key", provider: target };
+      if (apiKey.trim()) body.apiKey = apiKey.trim();
+      const { data, error: fnError } = await supabase.functions.invoke("curriculum-agent", { body });
+      if (fnError) {
+        const payload = fnError as { message?: string; context?: Response };
+        let message = payload?.message ?? "تعذّر الاتصال بالدالة.";
+        if (payload?.context && typeof payload.context.clone === "function") {
+          try {
+            const parsed = (await payload.context.clone().json()) as { message?: string };
+            if (parsed?.message) message = parsed.message;
+          } catch {
+            /* keep generic message */
+          }
+        }
+        setKeyCheck({ kind: "error", provider: target, message });
+        return;
+      }
+      if (!data?.ok) {
+        setKeyCheck({ kind: "error", provider: target, message: String(data?.message ?? "المفتاح غير صالح.") });
+        return;
+      }
+      const models = Array.isArray(data.models) ? data.models.map((m: unknown) => String(m)) : [];
+      setKeyCheck({ kind: "ok", provider: target, models });
+    } catch (err) {
+      setKeyCheck({
+        kind: "error",
+        provider: target,
+        message: err instanceof Error ? err.message : "تعذّر الاتصال بالدالة.",
+      });
+    }
+  }
 
   function focusKeyField() {
     setSettingsOpen(true);
@@ -584,7 +653,7 @@ export function AiStudio({ preview = false }: { preview?: boolean }) {
                     <button
                       key={m.id}
                       type="button"
-                      onClick={() => setModel(m.id)}
+                      onClick={() => chooseModel(m.id)}
                       aria-pressed={model === m.id}
                       className={`rounded-lg border p-2.5 text-start transition-colors ${model === m.id ? "border-exec-gold/60 bg-exec-gold/15" : "border-white/10 bg-white/5 hover:bg-white/10"}`}
                     >
@@ -631,6 +700,7 @@ export function AiStudio({ preview = false }: { preview?: boolean }) {
                     type="button"
                     onClick={() => {
                       setApiKey("");
+                      setKeyCheck({ kind: "idle" });
                       setShowKey(false);
                     }}
                     disabled={!apiKey}
@@ -638,7 +708,85 @@ export function AiStudio({ preview = false }: { preview?: boolean }) {
                   >
                     حذف / تفريغ المفتاح
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => void checkProviderKey()}
+                    disabled={keyCheck.kind === "busy"}
+                    className="rounded-lg border border-emerald-400/50 bg-emerald-400/10 px-2.5 py-1 text-[11px] font-bold text-emerald-200 hover:bg-emerald-400/20 disabled:opacity-50"
+                  >
+                    {keyCheck.kind === "busy" ? "جارٍ التحقق…" : "التحقق من المفتاح"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={saveSettings}
+                    disabled={!dirty}
+                    className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold transition-colors ${
+                      dirty
+                        ? "border-exec-gold/60 bg-exec-gold/20 text-exec-gold hover:bg-exec-gold/30"
+                        : "border-white/20 bg-white/10 text-exec-text"
+                    }`}
+                  >
+                    {dirty ? "حفظ التعديلات" : "التعديلات محفوظة"}
+                  </button>
                 </div>
+                {keyCheck.kind === "busy" && keyCheck.provider === provider && (
+                  <p role="status" className="mt-2 text-[11px] text-exec-muted">جارٍ إرسال طلب إلى {currentProvider.label} للتحقق من صلاحية المفتاح…</p>
+                )}
+                {keyCheck.kind === "error" && keyCheck.provider === provider && (
+                  <div role="alert" className="mt-2 rounded-lg border border-rose-500/40 bg-rose-500/10 p-2 text-[11px] leading-relaxed text-rose-200">
+                    <p className="font-bold">المفتاح لا يعمل مع {currentProvider.label}</p>
+                    <p className="mt-0.5">{keyCheck.message}</p>
+                    <p className="mt-0.5 text-rose-200/80">جرّب مفتاحاً جديداً أو مزوّداً آخر، ثم اضغط «حفظ التعديلات».</p>
+                  </div>
+                )}
+                {keyCheck.kind === "ok" && keyCheck.provider === provider && (
+                  <div role="status" className="mt-2 rounded-lg border border-emerald-400/40 bg-emerald-400/10 p-2 text-[11px] leading-relaxed text-emerald-100">
+                    <p className="font-bold">المفتاح يعمل ✓ — النماذج المتاحة في {currentProvider.label} ({keyCheck.models.length})</p>
+                    {keyCheck.models.length === 0 ? (
+                      <p className="mt-1 text-emerald-200/80">لم يُرجِع المزوّد أي نماذج محادثة لهذا المفتاح.</p>
+                    ) : (
+                      <ul className="mt-1.5 flex max-h-40 flex-wrap gap-1 overflow-y-auto">
+                        {keyCheck.models.map((id) => {
+                          const supported = providerModels.some((m) => m.id === id);
+                          return (
+                            <li key={id}>
+                              {supported ? (
+                                <button
+                                  type="button"
+                                  onClick={() => chooseModel(id)}
+                                  aria-pressed={model === id}
+                                  className={`rounded-md border px-1.5 py-0.5 font-mono text-[10px] ${
+                                    model === id
+                                      ? "border-exec-gold/60 bg-exec-gold/20 text-exec-gold"
+                                      : "border-white/15 bg-white/5 text-exec-text hover:bg-white/10"
+                                  }`}
+                                  title="نموذج مدعوم في الاستوديو — اضغط لاختياره"
+                                >
+                                  {id}
+                                </button>
+                              ) : (
+                                <span className="block rounded-md border border-white/10 bg-white/[0.03] px-1.5 py-0.5 font-mono text-[10px] text-exec-muted" dir="ltr">
+                                  {id}
+                                </span>
+                              )}
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+                    {keyCheck.models.some((id) => !providerModels.some((m) => m.id === id)) && (
+                      <p className="mt-1 text-[10px] text-emerald-200/70">النماذج الذهبية قابلة للاختيار مباشرة؛ الرمادية متاحة في حسابك لكن الاستوديو لا يدعمها بعد.</p>
+                    )}
+                  </div>
+                )}
+                {saveNotice && (
+                  <p role="status" className={`mt-2 text-[11px] ${saveNotice.kind === "ok" ? "text-emerald-300" : "text-rose-300"}`}>
+                    {saveNotice.text}
+                  </p>
+                )}
+                {dirty && !saveNotice && (
+                  <p className="mt-2 text-[11px] text-amber-300">لديك تعديلات غير محفوظة — اضغط «حفظ التعديلات» لتُحفظ في هذا المتصفح.</p>
+                )}
               </div>
             </div>
           )}
