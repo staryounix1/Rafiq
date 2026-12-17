@@ -373,81 +373,97 @@ export function AiCenter({ preview = false }: { preview?: boolean }) {
             subtitle="اختر المزوّد الذي أنشأت المفتاح منه، ثم ألصق المفتاح. يبقى في متصفح هذا الجهاز فقط."
             done={stepOneDone}
           >
-            <fieldset>
-              <legend className="mb-2 text-sm font-bold text-[#10201A]">المزوّد</legend>
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                {enabledProviderOptions().map((p) => {
-                  const active = p.id === provider;
-                  return (
+            {hydrated ? (
+              <>
+                <fieldset>
+                  <legend className="mb-2 text-sm font-bold text-[#10201A]">المزوّد</legend>
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                    {enabledProviderOptions().map((p) => {
+                      const active = p.id === provider;
+                      return (
+                        <button
+                          key={p.id}
+                          type="button"
+                          aria-pressed={active}
+                          aria-label={p.label}
+                          onClick={() => chooseProvider(p.id)}
+                          className={`flex min-h-[48px] items-center justify-between gap-2 rounded-2xl border px-4 text-sm font-bold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2F6F5E] ${
+                            active
+                              ? "border-[#2F6F5E] bg-[#2F6F5E] text-white"
+                              : "border-[#1F2529]/15 bg-[#F7F5F1] text-[#1F2529] hover:border-[#2F6F5E]/50"
+                          }`}
+                        >
+                          <span>{p.label}</span>
+                          <span aria-hidden className="text-base">{p.icon}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </fieldset>
+
+                <AiProviderManager />
+
+                <label htmlFor="ai-key-input" className="mt-5 block text-sm font-bold text-[#10201A]">
+                  مفتاح {providerInfo(provider).label}
+                </label>
+                <p className="mb-2 mt-1 text-xs leading-6 text-[#1F2529]/70">
+                  يبدأ عادةً بـ <span dir="ltr" className="font-mono">{providerInfo(provider).placeholder}</span>. يُحفظ في
+                  متصفح هذا الجهاز فقط ولا يُرسل إلا إلى {providerInfo(provider).label}.
+                </p>
+                <div className="flex items-stretch gap-2">
+                  <input
+                    id="ai-key-input"
+                    type={showKey ? "text" : "password"}
+                    dir="ltr"
+                    autoComplete="off"
+                    spellCheck={false}
+                    value={apiKey}
+                    onChange={(e) => {
+                      setKeys((prev) => ({ ...prev, [provider]: e.target.value }));
+                      setNotice(null);
+                    }}
+                    placeholder={providerInfo(provider).placeholder}
+                    className="min-h-[48px] min-w-0 flex-1 rounded-2xl border border-[#1F2529]/20 bg-[#F7F5F1] px-4 font-mono text-sm text-[#10201A] placeholder:text-[#1F2529]/40 focus:border-[#2F6F5E] focus:outline-none focus:ring-2 focus:ring-[#2F6F5E]/25"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowKey((v) => !v)}
+                    aria-label={showKey ? "إخفاء المفتاح" : "إظهار المفتاح"}
+                    aria-pressed={showKey}
+                    className="inline-flex min-h-[48px] min-w-[48px] items-center justify-center gap-1.5 rounded-2xl border border-[#1F2529]/15 bg-white px-3 text-sm font-bold text-[#10201A] transition-colors hover:border-[#2F6F5E]/50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2F6F5E]"
+                  >
+                    <Icon name={showKey ? "eye-off" : "eye"} className="h-4 w-4" />
+                    <span className="hidden sm:inline">{showKey ? "إخفاء" : "إظهار"}</span>
+                  </button>
+                  {apiKey ? (
                     <button
-                      key={p.id}
                       type="button"
-                      aria-pressed={active}
-                      aria-label={p.label}
-                      onClick={() => chooseProvider(p.id)}
-                      className={`flex min-h-[48px] items-center justify-between gap-2 rounded-2xl border px-4 text-sm font-bold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2F6F5E] ${
-                        active
-                          ? "border-[#2F6F5E] bg-[#2F6F5E] text-white"
-                          : "border-[#1F2529]/15 bg-[#F7F5F1] text-[#1F2529] hover:border-[#2F6F5E]/50"
-                      }`}
+                      onClick={() => {
+                        setKeys((prev) => ({ ...prev, [provider]: "" }));
+                        persistKey(provider, "");
+                        setNotice(null);
+                      }}
+                      aria-label="مسح المفتاح من الحقل"
+                      className="inline-flex min-h-[48px] min-w-[48px] items-center justify-center rounded-2xl border border-[#1F2529]/15 bg-white px-3 text-[#1F2529]/70 transition-colors hover:border-red-300 hover:text-red-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2F6F5E]"
                     >
-                      <span>{p.label}</span>
-                      <span aria-hidden className="text-base">{p.icon}</span>
+                      <Icon name="x" className="h-4 w-4" />
                     </button>
-                  );
-                })}
-              </div>
-            </fieldset>
-
-            <AiProviderManager />
-
-            <label htmlFor="ai-key-input" className="mt-5 block text-sm font-bold text-[#10201A]">
-              مفتاح {providerInfo(provider).label}
-            </label>
-            <p className="mb-2 mt-1 text-xs leading-6 text-[#1F2529]/70">
-              يبدأ عادةً بـ <span dir="ltr" className="font-mono">{providerInfo(provider).placeholder}</span>. يُحفظ في
-              متصفح هذا الجهاز فقط ولا يُرسل إلا إلى {providerInfo(provider).label}.
-            </p>
-            <div className="flex items-stretch gap-2">
-              <input
-                id="ai-key-input"
-                type={showKey ? "text" : "password"}
-                dir="ltr"
-                autoComplete="off"
-                spellCheck={false}
-                value={apiKey}
-                onChange={(e) => {
-                  setKeys((prev) => ({ ...prev, [provider]: e.target.value }));
-                  setNotice(null);
-                }}
-                placeholder={providerInfo(provider).placeholder}
-                className="min-h-[48px] min-w-0 flex-1 rounded-2xl border border-[#1F2529]/20 bg-[#F7F5F1] px-4 font-mono text-sm text-[#10201A] placeholder:text-[#1F2529]/40 focus:border-[#2F6F5E] focus:outline-none focus:ring-2 focus:ring-[#2F6F5E]/25"
-              />
-              <button
-                type="button"
-                onClick={() => setShowKey((v) => !v)}
-                aria-label={showKey ? "إخفاء المفتاح" : "إظهار المفتاح"}
-                aria-pressed={showKey}
-                className="inline-flex min-h-[48px] min-w-[48px] items-center justify-center gap-1.5 rounded-2xl border border-[#1F2529]/15 bg-white px-3 text-sm font-bold text-[#10201A] transition-colors hover:border-[#2F6F5E]/50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2F6F5E]"
+                  ) : null}
+                </div>
+              </>
+            ) : (
+              <div
+                role="status"
+                aria-live="polite"
+                className="rounded-2xl border border-dashed border-[#1F2529]/20 bg-[#F7F5F1] px-4 py-5 text-sm leading-7 text-[#1F2529]/70"
               >
-                <Icon name={showKey ? "eye-off" : "eye"} className="h-4 w-4" />
-                <span className="hidden sm:inline">{showKey ? "إخفاء" : "إظهار"}</span>
-              </button>
-              {apiKey ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setKeys((prev) => ({ ...prev, [provider]: "" }));
-                    persistKey(provider, "");
-                    setNotice(null);
-                  }}
-                  aria-label="مسح المفتاح من الحقل"
-                  className="inline-flex min-h-[48px] min-w-[48px] items-center justify-center rounded-2xl border border-[#1F2529]/15 bg-white px-3 text-[#1F2529]/70 transition-colors hover:border-red-300 hover:text-red-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2F6F5E]"
-                >
-                  <Icon name="x" className="h-4 w-4" />
-                </button>
-              ) : null}
-            </div>
+                <p className="flex items-center gap-2 font-bold text-[#10201A]">
+                  <Icon name="refresh" className="h-4 w-4 animate-spin motion-reduce:animate-none" />
+                  جارٍ تجهيز إعدادات المفتاح…
+                </p>
+                <p className="mt-1">نقرأ الإعداد المحفوظ في هذا المتصفح قبل عرض المزوّدين والنماذج.</p>
+              </div>
+            )}
           </StepCard>
 
           <StepCard
