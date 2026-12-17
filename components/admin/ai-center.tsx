@@ -3,17 +3,22 @@
 import { Suspense, useEffect, useMemo, useState } from "react";
 import {
   AgentChat,
-  AI_PROVIDERS,
+  AI_CONFIG_EVENT,
+  allProviderOptions,
   defaultModelFor,
+  enabledProviderOptions,
+  getManualProvider,
   isAiProvider,
   keyStorageKey,
   modelOptionsFor,
+  normalizeModelId,
   providerInfo,
   saveAiChoice,
   saveAvailableModels,
   useAvailableModels,
   type AiProvider,
 } from "@/components/admin/agent-chat";
+import { AiProviderManager } from "@/components/admin/ai-provider-manager";
 import { supabase } from "@/lib/supabase";
 import { Icon } from "@/components/icon";
 
@@ -80,6 +85,7 @@ export function AiCenter({ preview = false }: { preview?: boolean }) {
   const [check, setCheck] = useState<CheckState>({ kind: "idle" });
   const [notice, setNotice] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
   const [modelQuery, setModelQuery] = useState("");
+  const [manualModel, setManualModel] = useState("");
   const [available, updateAvailable] = useAvailableModels();
 
   const apiKey = keys[provider] ?? "";
@@ -88,7 +94,8 @@ export function AiCenter({ preview = false }: { preview?: boolean }) {
     () => modelOptionsFor(provider, availableForProvider),
     [provider, availableForProvider],
   );
-  const hasModelList = availableForProvider.length > 0;
+  const hasModelList =
+    availableForProvider.length > 0 || Boolean(getManualProvider(provider)?.models.length);
   const filteredModels = useMemo(() => {
     const q = modelQuery.trim().toLowerCase();
     return q ? providerModels.filter((m) => `${m.id} ${m.label} ${m.hint}`.toLowerCase().includes(q)) : providerModels;
@@ -97,27 +104,37 @@ export function AiCenter({ preview = false }: { preview?: boolean }) {
   const keyReady = apiKey.trim().length > 0 || (hydrated && Boolean(saved?.hasKey));
 
   useEffect(() => {
-    try {
-      const loaded: Record<string, string> = {};
-      for (const p of AI_PROVIDERS) {
-        const stored = window.localStorage.getItem(keyStorageKey(p.id));
-        if (stored) loaded[p.id] = stored;
+    const load = () => {
+      try {
+        const loaded: Record<string, string> = {};
+        for (const p of allProviderOptions()) {
+          const stored = window.localStorage.getItem(keyStorageKey(p.id));
+          if (stored) loaded[p.id] = stored;
+        }
+        setKeys(loaded);
+        const storedProvider = window.localStorage.getItem(PROVIDER_STORAGE);
+        const nextProvider: AiProvider = isAiProvider(storedProvider) ? storedProvider : "openai";
+        setProvider(nextProvider);
+        const storedModel = normalizeModelId(window.localStorage.getItem(modelStorageKey(nextProvider)) ?? "");
+        const nextModel = storedModel || defaultModelFor(nextProvider);
+        setModel(nextModel);
+        setSaved({
+          provider: nextProvider,
+          model: nextModel,
+          hasKey: Boolean(loaded[nextProvider]?.trim()),
+        });
+      } catch {
+        /* storage disabled — settings still work for this visit */
       }
-      setKeys(loaded);
-      const storedProvider = window.localStorage.getItem(PROVIDER_STORAGE);
-      const nextProvider: AiProvider = isAiProvider(storedProvider) ? storedProvider : "openai";
-      setProvider(nextProvider);
-      const storedModel = window.localStorage.getItem(modelStorageKey(nextProvider));
-      setModel(storedModel || defaultModelFor(nextProvider));
-      setSaved({
-        provider: nextProvider,
-        model: storedModel || defaultModelFor(nextProvider),
-        hasKey: Boolean(loaded[nextProvider]?.trim()),
-      });
-    } catch {
-      /* storage disabled — settings still work for this visit */
-    }
+    };
+    load();
     setHydrated(true);
+    window.addEventListener(AI_CONFIG_EVENT, load);
+    window.addEventListener("storage", load);
+    return () => {
+      window.removeEventListener(AI_CONFIG_EVENT, load);
+      window.removeEventListener("storage", load);
+    };
   }, []);
 
   const persistKey = (nextProvider: AiProvider, nextKey: string) => {
@@ -142,24 +159,39 @@ export function AiCenter({ preview = false }: { preview?: boolean }) {
     } catch {
       /* ignore */
     }
+    const normalizedStored = normalizeModelId(stored ?? "");
     const options = modelOptionsFor(next, available[next]);
     setModel(
-      stored && options.some((m) => m.id === stored) ? stored : (options[0]?.id ?? defaultModelFor(next)),
+      normalizedStored && options.some((m) => m.id === normalizedStored)
+        ? normalizedStored
+        : (options[0]?.id ?? defaultModelFor(next)),
     );
   }
 
   function selectModel(nextModel: string) {
-    setModel(nextModel);
-    saveAiChoice(provider, nextModel, apiKey.trim() || undefined);
-    setSaved({ provider, model: nextModel, hasKey: apiKey.trim().length > 0 || Boolean(saved?.hasKey) });
-    setNotice({ kind: "ok", text: `حُفظ النموذج ${nextModel} واختيار المزوّد تلقائياً.` });
+    const normalized = normalizeModelId(nextModel);
+    if (!normalized) {
+      setNotice({ kind: "error", text: "أدخل معرّف نموذج صالحاً أولاً." });
+      return;
+    }
+    setModel(normalized);
+    updateAvailable(provider, [...new Set([...(available[provider] ?? []), normalized])]);
+    saveAiChoice(provider, normalized, apiKey.trim() || undefined);
+    setSaved({ provider, model: normalized, hasKey: apiKey.trim().length > 0 || Boolean(saved?.hasKey) });
+    setNotice({ kind: "ok", text: `حُفظ النموذج ${normalized} واختيار المزوّد تلقائياً.` });
   }
 
   function saveNow() {
+    const normalized = normalizeModelId(model);
+    if (!normalized) {
+      setNotice({ kind: "error", text: "أدخل معرّف نموذج صالحاً أولاً." });
+      return;
+    }
     try {
+      setModel(normalized);
       persistKey(provider, apiKey);
-      saveAiChoice(provider, model, apiKey.trim() || undefined);
-      setSaved({ provider, model, hasKey: apiKey.trim().length > 0 || Boolean(saved?.hasKey) });
+      saveAiChoice(provider, normalized, apiKey.trim() || undefined);
+      setSaved({ provider, model: normalized, hasKey: apiKey.trim().length > 0 || Boolean(saved?.hasKey) });
       setNotice({ kind: "ok", text: "تم حفظ المفتاح والمزوّد والنموذج في هذا المتصفح." });
     } catch {
       setNotice({ kind: "error", text: "تعذّر الحفظ: المتصفح يمنع التخزين المحلي." });
@@ -169,12 +201,20 @@ export function AiCenter({ preview = false }: { preview?: boolean }) {
   async function verifyKey() {
     const target = provider;
     const trimmed = apiKey.trim();
+    const targetManual = getManualProvider(target);
+    let storedKey = "";
+    try {
+      storedKey = window.localStorage.getItem(keyStorageKey(target))?.trim() ?? "";
+    } catch {
+      /* ignore */
+    }
+    const keyForCheck = trimmed || storedKey;
     setCheck({ kind: "busy", provider: target });
     setNotice(null);
     try {
       if (preview) {
         await new Promise((resolve) => window.setTimeout(resolve, 250));
-        if (!trimmed || /invalid/i.test(trimmed)) {
+        if (!keyForCheck || /invalid/i.test(keyForCheck)) {
           setCheck({
             kind: "error",
             provider: target,
@@ -185,11 +225,12 @@ export function AiCenter({ preview = false }: { preview?: boolean }) {
         const mockModels = providerInfo(target).models.map((m) => m.id);
         saveAvailableModels(target, mockModels);
         const options = modelOptionsFor(target, mockModels);
-        const nextModel = options.some((m) => m.id === model) ? model : (options[0]?.id ?? defaultModelFor(target));
-        persistKey(target, trimmed);
-        saveAiChoice(target, nextModel, trimmed);
+        const current = normalizeModelId(model);
+        const nextModel = options.some((m) => m.id === current) ? current : (options[0]?.id ?? defaultModelFor(target));
+        if (keyForCheck) persistKey(target, keyForCheck);
+        saveAiChoice(target, nextModel, keyForCheck || undefined);
         setModel(nextModel);
-        setSaved({ provider: target, model: nextModel, hasKey: true });
+        setSaved({ provider: target, model: nextModel, hasKey: Boolean(keyForCheck) });
         setNotice({
           kind: "ok",
           text: `المفتاح يعمل وحُفظ تلقائياً، واخترنا ${nextModel} — يمكنك تغييره من الخطوة الثالثة.`,
@@ -198,15 +239,25 @@ export function AiCenter({ preview = false }: { preview?: boolean }) {
         return;
       }
       const body: Record<string, unknown> = { action: "check_key", provider: target };
-      if (trimmed) body.apiKey = trimmed;
+      if (keyForCheck) body.apiKey = keyForCheck;
+      if (targetManual) {
+        body.customProvider = {
+          id: targetManual.id,
+          name: targetManual.name,
+          baseUrl: targetManual.baseUrl,
+          format: targetManual.format,
+          enabled: targetManual.enabled,
+        };
+      }
       const { data, error: fnError } = await supabase.functions.invoke("curriculum-agent", { body });
       if (fnError) {
         const payload = fnError as { message?: string; context?: Response };
         let message = payload?.message ?? "تعذّر الاتصال بالدالة.";
         if (payload?.context && typeof payload.context.clone === "function") {
           try {
-            const parsed = (await payload.context.clone().json()) as { message?: string };
+            const parsed = (await payload.context.clone().json()) as { message?: string; detail?: string };
             if (parsed?.message) message = parsed.message;
+            if (parsed?.detail && !message.includes(parsed.detail)) message = `${message}\nتفاصيل المزوّد: ${parsed.detail}`;
           } catch {
             /* keep generic message */
           }
@@ -218,18 +269,21 @@ export function AiCenter({ preview = false }: { preview?: boolean }) {
         setCheck({ kind: "error", provider: target, message: String(data?.message ?? "المفتاح غير صالح.") });
         return;
       }
-      const models: string[] = Array.isArray(data.models) ? data.models.map((m: unknown) => String(m)) : [];
+      const models: string[] = Array.isArray(data.models)
+        ? data.models.map((m: unknown) => normalizeModelId(String(m))).filter(Boolean)
+        : [];
       if (models.length) saveAvailableModels(target, models);
       const options = modelOptionsFor(target, models.length ? models : available[target]);
-      const nextModel = options.some((m) => m.id === model) ? model : (options[0]?.id ?? defaultModelFor(target));
-      persistKey(target, trimmed);
+      const current = normalizeModelId(model);
+      const nextModel = options.some((m) => m.id === current) ? current : (options[0]?.id ?? defaultModelFor(target));
+      if (keyForCheck) persistKey(target, keyForCheck);
       try {
-        saveAiChoice(target, nextModel, trimmed || undefined);
+        if (nextModel) saveAiChoice(target, nextModel, keyForCheck || undefined);
       } catch {
         /* ignore */
       }
-      setModel(nextModel);
-      setSaved({ provider: target, model: nextModel, hasKey: trimmed.length > 0 || Boolean(saved?.hasKey) });
+      if (nextModel) setModel(nextModel);
+      setSaved({ provider: target, model: nextModel || model, hasKey: Boolean(keyForCheck) });
       setNotice({
         kind: models.length ? "ok" : "error",
         text: models.length
@@ -322,7 +376,7 @@ export function AiCenter({ preview = false }: { preview?: boolean }) {
             <fieldset>
               <legend className="mb-2 text-sm font-bold text-[#10201A]">المزوّد</legend>
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                {AI_PROVIDERS.map((p) => {
+                {enabledProviderOptions().map((p) => {
                   const active = p.id === provider;
                   return (
                     <button
@@ -344,6 +398,8 @@ export function AiCenter({ preview = false }: { preview?: boolean }) {
                 })}
               </div>
             </fieldset>
+
+            <AiProviderManager />
 
             <label htmlFor="ai-key-input" className="mt-5 block text-sm font-bold text-[#10201A]">
               مفتاح {providerInfo(provider).label}
@@ -535,6 +591,36 @@ export function AiCenter({ preview = false }: { preview?: boolean }) {
                 })}
               </ul>
             )}
+
+            <div className="mt-4 grid gap-2 border-t border-[#1F2529]/10 pt-4">
+              <label htmlFor="ai-manual-model" className="text-sm font-bold text-[#10201A]">
+                أو أضف معرّف نموذج يدويًا
+              </label>
+              <p className="text-xs leading-6 text-[#1F2529]/65">
+                إن لم يظهر النموذج في القائمة، اكتب معرّفه كما يعطيه المزوّد وسيُحفظ ويظهر في قائمة «اختر النموذج».
+              </p>
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <input
+                  id="ai-manual-model"
+                  dir="ltr"
+                  value={manualModel}
+                  onChange={(e) => setManualModel(e.target.value)}
+                  placeholder={provider === "gemini" ? "gemini-2.5-flash" : "model-id"}
+                  className="min-h-[44px] w-full rounded-full border border-[#1F2529]/20 bg-[#F7F5F1] px-4 font-mono text-sm text-[#10201A] placeholder:text-[#1F2529]/45 focus:border-[#2F6F5E] focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    selectModel(manualModel);
+                    setManualModel("");
+                    setModelQuery("");
+                  }}
+                  className="min-h-[44px] shrink-0 rounded-full border border-[#2F6F5E] px-5 text-sm font-bold text-[#2F6F5E] hover:bg-[#2F6F5E] hover:text-white"
+                >
+                  استخدام النموذج
+                </button>
+              </div>
+            </div>
 
             <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-[#1F2529]/10 pt-4">
               <button

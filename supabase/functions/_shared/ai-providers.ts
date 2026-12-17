@@ -7,7 +7,9 @@
 // branch on the provider. Error classification (bad key / quota / other) is
 // shared too, so every provider maps to the same Arabic guidance.
 
-export type ProviderId = "openai" | "gemini" | "anthropic" | "groq" | "openrouter" | "deepseek";
+export type BuiltInProviderId = "openai" | "gemini" | "anthropic" | "groq" | "openrouter" | "deepseek";
+export type ProviderId = BuiltInProviderId | `manual_${string}`;
+export type ProviderFormat = "openai" | "gemini" | "anthropic";
 
 export type ProviderInfo = {
   id: ProviderId;
@@ -20,11 +22,12 @@ export type ProviderInfo = {
   supportsTools: boolean;
   supportsFiles: boolean;
   maxTokens: number;
+  format?: ProviderFormat;
 };
 
-export const PROVIDER_IDS: ProviderId[] = ["openai", "gemini", "anthropic", "groq", "openrouter", "deepseek"];
+export const PROVIDER_IDS: BuiltInProviderId[] = ["openai", "gemini", "anthropic", "groq", "openrouter", "deepseek"];
 
-export const PROVIDERS: Record<ProviderId, ProviderInfo> = {
+export const PROVIDERS: Record<BuiltInProviderId, ProviderInfo> = {
   openai: {
     id: "openai",
     label: "OpenAI",
@@ -99,18 +102,116 @@ export const PROVIDERS: Record<ProviderId, ProviderInfo> = {
   },
 };
 
-export function resolveProvider(value: unknown): ProviderId | null {
+export type CustomProviderConfig = {
+  id?: unknown;
+  name?: unknown;
+  baseUrl?: unknown;
+  format?: unknown;
+  enabled?: unknown;
+};
+
+export type ResolveProviderResult =
+  | { ok: true; info: ProviderInfo }
+  | { ok: false; error: string; message: string };
+
+export function normalizeModelId(model: string): string {
+  return String(model ?? "")
+    .trim()
+    .replace(/^\/+/, "")
+    .replace(/^models\/+/i, "")
+    .replace(/:generateContent$/i, "");
+}
+
+export function normalizeBaseUrl(url: string): string {
+  return String(url ?? "").trim().replace(/\/+$/, "");
+}
+
+export function providerFormat(info: ProviderInfo): ProviderFormat {
+  if (info.format) return info.format;
+  if (info.id === "gemini") return "gemini";
+  if (info.id === "anthropic") return "anthropic";
+  return "openai";
+}
+
+export function geminiBaseUrl(apiBase: string): string {
+  const base = normalizeBaseUrl(apiBase);
+  return base.replace(/\/models$/i, "");
+}
+
+export function geminiModelsUrl(apiBase: string): string {
+  return `${geminiBaseUrl(apiBase)}/models?pageSize=200`;
+}
+
+export function geminiGenerateUrl(apiBase: string, model: string, apiKey: string): string {
+  const normalized = normalizeModelId(model);
+  if (!normalized) throw new ProviderError("other", "gemini", 400, "لم يُحدَّد نموذج Gemini صالح.");
+  return `${geminiBaseUrl(apiBase)}/models/${normalized}:generateContent?key=${encodeURIComponent(apiKey)}`;
+}
+
+export function resolveProvider(value: unknown): BuiltInProviderId | null {
   if (value === undefined || value === null || value === "") return "openai";
-  const id = String(value).trim().toLowerCase() as ProviderId;
+  const id = String(value).trim().toLowerCase() as BuiltInProviderId;
   return PROVIDER_IDS.includes(id) ? id : null;
+}
+
+export function resolveProviderInfo(providerValue: unknown, customValue?: unknown): ResolveProviderResult {
+  if (customValue !== undefined && customValue !== null) {
+    if (typeof customValue !== "object" || Array.isArray(customValue)) {
+      return { ok: false, error: "invalid_provider", message: "إعداد المزوّد اليدوي غير صالح." };
+    }
+    const raw = customValue as CustomProviderConfig;
+    const id = String(raw.id ?? "").trim();
+    if (!/^manual_[A-Za-z0-9._-]{1,48}$/.test(id)) {
+      return { ok: false, error: "invalid_provider", message: "معرّف المزوّد اليدوي يجب أن يبدأ بـ manual_." };
+    }
+    if (raw.enabled === false) {
+      return { ok: false, error: "provider_disabled", message: "هذا المزوّد معطّل — فعّله من إعدادات الذكاء الاصطناعي." };
+    }
+    const name = String(raw.name ?? "").trim().slice(0, 80) || id;
+    const format = String(raw.format ?? "").trim().toLowerCase();
+    if (format !== "openai" && format !== "gemini") {
+      return { ok: false, error: "invalid_provider", message: "صيغة المزوّد يجب أن تكون openai أو gemini." };
+    }
+    let parsed: URL;
+    try {
+      parsed = new URL(normalizeBaseUrl(String(raw.baseUrl ?? "")));
+    } catch {
+      return { ok: false, error: "invalid_base_url", message: "رابط Base URL غير صالح." };
+    }
+    const local = parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1";
+    if (parsed.protocol !== "https:" && !(parsed.protocol === "http:" && local)) {
+      return { ok: false, error: "invalid_base_url", message: "Base URL يجب أن يبدأ بـ https://." };
+    }
+    if (parsed.username || parsed.password || parsed.search || parsed.hash) {
+      return { ok: false, error: "invalid_base_url", message: "Base URL لا يجب أن يحتوي بيانات دخول أو معاملات استعلام." };
+    }
+    const info: ProviderInfo = {
+      id: id as ProviderId,
+      label: name,
+      apiBase: normalizeBaseUrl(parsed.toString()),
+      envKey: "",
+      keyPlaceholder: "API key",
+      models: [],
+      defaultModel: format === "gemini" ? "gemini-2.5-flash" : "gpt-4o-mini",
+      supportsTools: true,
+      supportsFiles: format === "openai",
+      maxTokens: 8192,
+      format,
+    };
+    return { ok: true, info };
+  }
+  const provider = resolveProvider(providerValue);
+  if (provider) return { ok: true, info: PROVIDERS[provider] };
+  return { ok: false, error: "unknown_provider", message: "مزوّد الذكاء الاصطناعي غير معروف." };
 }
 
 const MODEL_ID_PATTERN = /^[A-Za-z0-9._:/@+-]{1,120}$/;
 
-export function resolveModel(provider: ProviderId, value: unknown): string {
-  const info = PROVIDERS[provider];
+export function resolveModel(provider: ProviderId, value: unknown, providerInfo?: ProviderInfo): string {
+  const info = providerInfo ?? PROVIDERS[provider as BuiltInProviderId];
   if (typeof value === "string") {
-    const id = value.trim();
+    let id = value.trim();
+    if (providerFormat(info) === "gemini") id = normalizeModelId(id);
     if (MODEL_ID_PATTERN.test(id)) return id;
   }
   return info.defaultModel;
@@ -154,8 +255,8 @@ export function assertToolsSupported(provider: ProviderInfo): void {
   }
 }
 
-export function providerErrorMessage(kind: ProviderErrorKind, provider: ProviderId, status = 0): string {
-  const label = PROVIDERS[provider].label;
+export function providerErrorMessage(kind: ProviderErrorKind, provider: ProviderId, status = 0, customLabel?: string): string {
+  const label = customLabel ?? PROVIDERS[provider as BuiltInProviderId]?.label ?? String(provider);
   if (kind === "key") {
     return `المفتاح المدخل غير صالح أو منتهي الصلاحية — مزوّد ${label}. افتح «إعدادات الذكاء الاصطناعي» في الاستوديو وألصق مفتاحاً جديداً أو اختر مزوّداً آخر.`;
   }
@@ -171,12 +272,12 @@ export function providerErrorMessage(kind: ProviderErrorKind, provider: Provider
   return provider === "openai" ? "فشل نداء OpenAI." : `فشل نداء ${label} (HTTP ${status}).`;
 }
 
-export function missingKeyMessage(provider: ProviderId): string {
-  const info = PROVIDERS[provider];
+export function missingKeyMessage(provider: ProviderId, customLabel?: string): string {
+  const label = customLabel ?? PROVIDERS[provider as BuiltInProviderId]?.label ?? String(provider);
   if (provider === "openai") {
     return "مفتاح OpenAI غير مهيأ — أضف مفتاحاً من «إعدادات الذكاء الاصطناعي» في الاستوديو، أو شغّل وضع التجربة (Mock).";
   }
-  return `مفتاح ${info.label} غير مهيأ — أضف مفتاحاً لمزوّد ${info.label} من «إعدادات الذكاء الاصطناعي» في الاستوديو، أو اختر مزوّداً آخر، أو شغّل وضع التجربة (Mock).`;
+  return `مفتاح ${label} غير مهيأ — أضف مفتاحاً لمزوّد ${label} من «إعدادات الذكاء الاصطناعي» في الاستوديو، أو اختر مزوّداً آخر، أو شغّل وضع التجربة (Mock).`;
 }
 
 type FetchImpl = typeof fetch;
@@ -226,24 +327,63 @@ function isRetryable(status: number): boolean {
   return status === 429 || status >= 500;
 }
 
+function redactLogUrl(url: string): string {
+  try {
+    const parsed = new URL(url);
+    if (parsed.searchParams.has("key")) parsed.searchParams.set("key", "[redacted]");
+    return parsed.toString();
+  } catch {
+    return url.replace(/([?&]key=)[^&]*/gi, "$1[redacted]");
+  }
+}
+
+function sanitizeLogBody(text: string): string {
+  return text.replace(/sk-[A-Za-z0-9_-]{8,}/g, "[redacted]").slice(0, 1500);
+}
+
 async function requestJson(
   provider: ProviderId,
   url: string,
   init: RequestInit,
   timeoutMs: number,
   fetchImpl: FetchImpl,
+  logContext?: { model?: string },
 ): Promise<unknown> {
   let lastError: ProviderError | null = null;
+  const method = (init.method ?? "GET").toUpperCase();
+  const safeUrl = redactLogUrl(url);
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
+    console.info(
+      JSON.stringify({
+        event: "ai_request",
+        provider,
+        model: logContext?.model ?? null,
+        method,
+        url: safeUrl,
+        attempt: attempt + 1,
+      }),
+    );
     let res: Response;
     try {
       res = await fetchImpl(url, { ...init, signal: controller.signal });
     } catch (err) {
       clearTimeout(timer);
       const aborted = err instanceof Error && err.name === "AbortError";
-      lastError = new ProviderError("other", provider, 0, aborted ? "انتهت مهلة الطلب." : String(err));
+      const message = aborted ? "انتهت مهلة الطلب." : String(err);
+      console.error(
+        JSON.stringify({
+          event: "ai_response_error",
+          provider,
+          model: logContext?.model ?? null,
+          method,
+          url: safeUrl,
+          status: 0,
+          error: message,
+        }),
+      );
+      lastError = new ProviderError("other", provider, 0, message);
       if (attempt < MAX_ATTEMPTS - 1) {
         await sleep(RETRY_DELAY_MS);
         continue;
@@ -252,6 +392,18 @@ async function requestJson(
     }
     clearTimeout(timer);
     const text = await res.text();
+    console.info(
+      JSON.stringify({
+        event: "ai_response",
+        provider,
+        model: logContext?.model ?? null,
+        method,
+        url: safeUrl,
+        status: res.status,
+        ok: res.ok,
+        body: sanitizeLogBody(text),
+      }),
+    );
     if (!res.ok) {
       const detail = detailFromText(text);
       const kind = classifyStatus(res.status, detail);
@@ -278,17 +430,19 @@ async function requestJson(
 const NON_CHAT_MODEL = /embed|moderation|whisper|tts|dall-e|imagen|veo|audio|realtime|transcribe|sora|search-preview|computer-use/i;
 const MAX_DISCOVERED_MODELS = 60;
 
-export type KeyCheckOptions = { provider: ProviderId; apiKey: string; fetchImpl?: FetchImpl };
+export type KeyCheckOptions = { provider: ProviderId; apiKey: string; fetchImpl?: FetchImpl; providerInfo?: ProviderInfo };
 
 export async function checkKey(opts: KeyCheckOptions): Promise<string[]> {
-  const info = PROVIDERS[opts.provider];
+  const info = opts.providerInfo ?? PROVIDERS[opts.provider as BuiltInProviderId];
+  if (!info) throw new ProviderError("other", opts.provider, 400, "مزوّد الذكاء الاصطناعي غير معروف.");
   const fetchImpl = opts.fetchImpl ?? fetch;
+  const format = providerFormat(info);
   const headers: Record<string, string> = {};
-  let url = `${info.apiBase}/models`;
-  if (info.id === "gemini") {
+  let url = `${normalizeBaseUrl(info.apiBase)}/models`;
+  if (format === "gemini") {
     headers["x-goog-api-key"] = opts.apiKey;
-    url = `${info.apiBase}/models?pageSize=200`;
-  } else if (info.id === "anthropic") {
+    url = geminiModelsUrl(info.apiBase);
+  } else if (format === "anthropic") {
     headers["x-api-key"] = opts.apiKey;
     headers["anthropic-version"] = "2023-06-01";
   } else {
@@ -303,10 +457,10 @@ export async function checkKey(opts: KeyCheckOptions): Promise<string[]> {
     models?: { name?: unknown; supportedGenerationMethods?: unknown }[];
   };
   let ids: string[] = [];
-  if (info.id === "gemini") {
+  if (format === "gemini") {
     ids = (Array.isArray(data?.models) ? data.models : [])
       .filter((m) => !Array.isArray(m?.supportedGenerationMethods) || m.supportedGenerationMethods.includes("generateContent"))
-      .map((m) => String(m?.name ?? "").replace(/^models\//, ""))
+      .map((m) => normalizeModelId(String(m?.name ?? "")))
       .filter(Boolean);
   } else {
     ids = (Array.isArray(data?.data) ? data.data : []).map((m) => String(m?.id ?? "")).filter(Boolean);
@@ -383,6 +537,7 @@ async function chatOpenAiCompatible(
     },
     req.timeoutMs ?? DEFAULT_TIMEOUT_MS,
     fetchImpl,
+    { model: req.model },
   )) as {
     choices?: { message?: { content?: string | null; tool_calls?: { id?: string; function?: { name?: string; arguments?: string } }[] } }[];
   };
@@ -484,7 +639,8 @@ async function geminiGenerate(
   timeoutMs: number,
   fetchImpl: FetchImpl,
 ): Promise<Record<string, unknown>> {
-  const url = `${info.apiBase}/models/${encodeURIComponent(model)}:generateContent`;
+  const normalizedModel = normalizeModelId(model);
+  const url = geminiGenerateUrl(info.apiBase, normalizedModel, apiKey);
   return (await requestJson(
     info.id,
     url,
@@ -495,6 +651,7 @@ async function geminiGenerate(
     },
     timeoutMs,
     fetchImpl,
+    { model: normalizedModel },
   )) as Record<string, unknown>;
 }
 
@@ -621,6 +778,7 @@ async function chatAnthropic(info: ProviderInfo, req: ChatRequest, fetchImpl: Fe
     },
     req.timeoutMs ?? DEFAULT_TIMEOUT_MS,
     fetchImpl,
+    { model: req.model },
   )) as { content?: { type?: string; text?: string; id?: string; name?: string; input?: Record<string, unknown> }[] };
   const blocks = payload?.content;
   if (!Array.isArray(blocks)) throw new ProviderError("other", info.id, 502, "لم يعد Anthropic أي رد.");
@@ -646,6 +804,7 @@ export type ResponseSchema = { name: string; schema: Record<string, unknown> };
 
 export type ChatRequest = {
   provider: ProviderId;
+  providerInfo?: ProviderInfo;
   apiKey: string;
   model: string;
   messages: AiMessage[];
@@ -660,12 +819,13 @@ export type ChatRequest = {
 export type ChatResult = { content: string; toolCalls: ToolCall[] };
 
 export async function chat(req: ChatRequest): Promise<ChatResult> {
-  const info = PROVIDERS[req.provider];
+  const info = req.providerInfo ?? PROVIDERS[req.provider as BuiltInProviderId];
   if (!info) throw new ProviderError("other", req.provider, 400, "مزوّد الذكاء الاصطناعي غير معروف.");
   if (req.tools?.length) assertToolsSupported(info);
   const fetchImpl = req.fetchImpl ?? fetch;
-  if (info.id === "gemini") return chatGemini(info, req, fetchImpl);
-  if (info.id === "anthropic") return chatAnthropic(info, req, fetchImpl);
+  const format = providerFormat(info);
+  if (format === "gemini") return chatGemini(info, req, fetchImpl);
+  if (format === "anthropic") return chatAnthropic(info, req, fetchImpl);
   return chatOpenAiCompatible(info, req, fetchImpl);
 }
 
@@ -718,6 +878,7 @@ function sourceKind(file: SourceFile, bytes: Uint8Array | null): "pdf" | "image"
 
 export async function extractTextFromFile(opts: {
   provider: ProviderId;
+  providerInfo?: ProviderInfo;
   apiKey: string;
   model: string;
   file: SourceFile;
@@ -726,7 +887,8 @@ export async function extractTextFromFile(opts: {
   timeoutMs?: number;
   fetchImpl?: FetchImpl;
 }): Promise<string> {
-  const info = PROVIDERS[opts.provider];
+  const info = opts.providerInfo ?? PROVIDERS[opts.provider as BuiltInProviderId];
+  if (!info) throw new ProviderError("other", opts.provider, 400, "مزوّد الذكاء الاصطناعي غير معروف.");
   const maxChars = opts.maxChars ?? 20000;
   const bytes = sourceBytes(opts.file);
   const kind = sourceKind(opts.file, bytes);
@@ -747,10 +909,10 @@ export async function extractTextFromFile(opts: {
       "files_unsupported",
       opts.provider,
       422,
-      providerErrorMessage("files_unsupported", opts.provider, 422),
+      providerErrorMessage("files_unsupported", opts.provider, 422, info.label),
     );
   }
-  if (info.id === "gemini") {
+  if (providerFormat(info) === "gemini") {
     const mime = fileMime;
     const payload = (await geminiGenerate(
       info,

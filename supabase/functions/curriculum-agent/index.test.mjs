@@ -111,6 +111,7 @@ globalThis.fetch = async (url, init = {}) => {
   }
   if (
     href.startsWith("https://generativelanguage.googleapis.com/") ||
+    href.startsWith("https://manual.example.test/") ||
     href.startsWith("https://api.anthropic.com/") ||
     href.startsWith("https://api.groq.com/") ||
     href.startsWith("https://openrouter.ai/") ||
@@ -171,6 +172,7 @@ const providerRequests = () =>
   requests.filter(
     (r) =>
       r.url.startsWith("https://generativelanguage.googleapis.com/") ||
+      r.url.startsWith("https://manual.example.test/") ||
       r.url.startsWith("https://api.anthropic.com/") ||
       r.url.startsWith("https://api.groq.com/") ||
       r.url.startsWith("https://openrouter.ai/") ||
@@ -489,7 +491,7 @@ for (const c of PROVIDER_CASES) {
     assert.equal(res.body.reply, "مرحباً من " + c.label);
     const sent = ownRequests();
     assert.equal(sent.length, 1);
-    assert.equal(sent[0].url, c.url);
+    assert.equal(sent[0].url, c.id === "gemini" ? `${c.url}?key=key-gemini` : c.url);
     assert.equal(sent[0].headers[c.header], c.headerValue("key-" + c.id));
   });
 
@@ -650,4 +652,156 @@ test("check_key on openrouter validates the key via /key before listing", async 
   assert.equal(providerRequests()[0].url, "https://openrouter.ai/api/v1/key");
   assert.equal(providerRequests()[1].url, "https://openrouter.ai/api/v1/models");
   assert.equal(res.body.models.length, 2);
+});
+
+test("Gemini chat normalizes a models/ model prefix and builds the generateContent URL with key", async () => {
+  reset();
+  providerQueue.push(() =>
+    json(200, { candidates: [{ content: { parts: [{ text: "مرحبا" }] } }] }),
+  );
+  const res = await call({
+    message: "مرحبا",
+    provider: "gemini",
+    apiKey: "key-gemini",
+    model: " models/gemini-2.0-flash ",
+  });
+  assert.equal(res.status, 200);
+  assert.equal(res.body.model, "gemini-2.0-flash");
+  const sent = providerRequests().find((r) => r.url.includes(":generateContent"));
+  assert.equal(
+    sent.url,
+    "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=key-gemini",
+  );
+  assert.equal(sent.headers["x-goog-api-key"], "key-gemini");
+});
+
+test("manual Gemini provider check_key and chat use its base URL, format, key, and normalized model", async () => {
+  reset();
+  const customProvider = {
+    id: "manual_gemini_proxy",
+    name: "Gemini Proxy",
+    baseUrl: "https://manual.example.test/v1beta/models/",
+    format: "gemini",
+    enabled: true,
+  };
+  providerQueue.push(() =>
+    json(200, {
+      models: [
+        { name: "models/gemini-2.0-flash", supportedGenerationMethods: ["generateContent"] },
+        { name: "models/text-embedding-004", supportedGenerationMethods: ["embedContent"] },
+      ],
+    }),
+  );
+  const check = await call({
+    action: "check_key",
+    provider: "manual_gemini_proxy",
+    apiKey: "manual-key",
+    customProvider,
+  });
+  assert.equal(check.status, 200);
+  assert.deepEqual(check.body.models, ["gemini-2.0-flash"]);
+  assert.equal(
+    providerRequests()[0].url,
+    "https://manual.example.test/v1beta/models?pageSize=200",
+  );
+  assert.equal(providerRequests()[0].headers["x-goog-api-key"], "manual-key");
+
+  providerQueue.push(() =>
+    json(200, { candidates: [{ content: { parts: [{ text: "رد يدوي" }] } }] }),
+  );
+  const chat = await call({
+    message: "مرحبا",
+    provider: "manual_gemini_proxy",
+    apiKey: "manual-key",
+    model: "models/gemini-2.0-flash",
+    customProvider,
+  });
+  assert.equal(chat.status, 200);
+  assert.equal(chat.body.mode, "manual_gemini_proxy");
+  assert.equal(chat.body.model, "gemini-2.0-flash");
+  const sent = providerRequests().find((r) => r.url.includes(":generateContent"));
+  assert.equal(
+    sent.url,
+    "https://manual.example.test/v1beta/models/gemini-2.0-flash:generateContent?key=manual-key",
+  );
+});
+
+test("manual OpenAI-compatible provider chat posts to its base URL /chat/completions", async () => {
+  reset();
+  const customProvider = {
+    id: "manual_openai_proxy",
+    name: "OpenAI Proxy",
+    baseUrl: "https://manual.example.test/v1/",
+    format: "openai",
+    enabled: true,
+  };
+  providerQueue.push(() =>
+    json(200, { choices: [{ message: { role: "assistant", content: "رد متوافق" } }] }),
+  );
+  const res = await call({
+    message: "مرحبا",
+    provider: "manual_openai_proxy",
+    apiKey: "proxy-key",
+    model: "my-model",
+    customProvider,
+  });
+  assert.equal(res.status, 200);
+  assert.equal(res.body.reply, "رد متوافق");
+  const sent = providerRequests().find((r) => r.url.endsWith("/chat/completions"));
+  assert.equal(sent.url, "https://manual.example.test/v1/chat/completions");
+  assert.equal(sent.headers.Authorization, "Bearer proxy-key");
+});
+
+test("manual provider validation rejects insecure base URLs and disabled entries", async () => {
+  reset();
+  const insecure = await call({
+    message: "مرحبا",
+    provider: "manual_bad",
+    apiKey: "k",
+    customProvider: {
+      id: "manual_bad",
+      name: "Bad",
+      baseUrl: "http://manual.example.test/v1",
+      format: "openai",
+      enabled: true,
+    },
+  });
+  assert.equal(insecure.status, 400);
+  assert.equal(insecure.body.error, "invalid_base_url");
+
+  const disabled = await call({
+    message: "مرحبا",
+    provider: "manual_off",
+    apiKey: "k",
+    customProvider: {
+      id: "manual_off",
+      name: "Off",
+      baseUrl: "https://manual.example.test/v1",
+      format: "gemini",
+      enabled: false,
+    },
+  });
+  assert.equal(disabled.status, 400);
+  assert.equal(disabled.body.error, "provider_disabled");
+  assert.equal(providerRequests().length, 0);
+});
+
+test("provider HTTP errors return status, model, and detail for the chat UI", async () => {
+  reset();
+  providerQueue.push(() =>
+    json(404, { error: { message: "models/gemini-2.0-flash is not found for API version v1beta" } }),
+  );
+  const res = await call({
+    message: "مرحبا",
+    provider: "gemini",
+    apiKey: "key-gemini",
+    model: "models/gemini-2.0-flash",
+  });
+  assert.equal(res.status, 404);
+  assert.equal(res.body.ok, false);
+  assert.equal(res.body.status, 404);
+  assert.equal(res.body.model, "gemini-2.0-flash");
+  assert.match(res.body.detail, /HTTP 404/);
+  assert.match(res.body.detail, /gemini-2\.0-flash/);
+  assert.match(res.body.detail, /is not found/);
 });

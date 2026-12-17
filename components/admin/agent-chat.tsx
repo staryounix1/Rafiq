@@ -6,7 +6,8 @@ import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 import { Icon } from "@/components/icon";
 
-export type AiProvider = "openai" | "gemini" | "anthropic" | "groq" | "openrouter" | "deepseek";
+export type BuiltInAiProvider = "openai" | "gemini" | "anthropic" | "groq" | "openrouter" | "deepseek";
+export type AiProvider = BuiltInAiProvider | `manual_${string}`;
 
 export type AiModelOption = { id: string; label: string; hint: string };
 export type AiProviderOption = {
@@ -87,12 +88,108 @@ export const AI_PROVIDERS: AiProviderOption[] = [
   },
 ];
 
+export type AiProviderFormat = "openai" | "gemini";
+export type ManualAiProvider = {
+  id: string;
+  name: string;
+  baseUrl: string;
+  format: AiProviderFormat;
+  enabled: boolean;
+  models: string[];
+};
+
+const MANUAL_PROVIDERS_STORAGE = "rafiq_admin_manual_providers";
+export const AI_CONFIG_EVENT = "rafiq-ai-config";
+
+export function normalizeModelId(model: string): string {
+  return String(model ?? "")
+    .trim()
+    .replace(/^\/+/, "")
+    .replace(/^models\/+/i, "")
+    .replace(/:generateContent$/i, "");
+}
+
+export function normalizeBaseUrl(url: string): string {
+  return String(url ?? "").trim().replace(/\/+$/, "");
+}
+
+export function readManualProviders(): ManualAiProvider[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(MANUAL_PROVIDERS_STORAGE);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === "object")
+      .map((item) => ({
+        id: String(item.id ?? ""),
+        name: String(item.name ?? "").trim() || String(item.id ?? ""),
+        baseUrl: normalizeBaseUrl(String(item.baseUrl ?? "")),
+        format: (item.format === "gemini" ? "gemini" : "openai") as AiProviderFormat,
+        enabled: item.enabled !== false,
+        models: Array.isArray(item.models)
+          ? [...new Set(item.models.map((m) => normalizeModelId(String(m))).filter(Boolean))]
+          : [],
+      }))
+      .filter((item) => /^manual_[A-Za-z0-9._-]{1,48}$/.test(item.id));
+  } catch {
+    return [];
+  }
+}
+
+function writeManualProviders(list: ManualAiProvider[]) {
+  try {
+    window.localStorage.setItem(MANUAL_PROVIDERS_STORAGE, JSON.stringify(list));
+    window.dispatchEvent(new Event(AI_CONFIG_EVENT));
+  } catch {
+    /* storage disabled — the session still works */
+  }
+}
+
+function manualProviderOption(p: ManualAiProvider): AiProviderOption {
+  return {
+    id: p.id as AiProvider,
+    label: p.name,
+    icon: "🧩",
+    placeholder: "API key",
+    env: "CUSTOM_API_KEY",
+    models: p.models.map((id) => ({
+      id,
+      label: id,
+      hint: p.format === "gemini" ? "Gemini REST — نموذج يدوي" : "OpenAI-compatible — نموذج يدوي",
+    })),
+  };
+}
+
+export function getManualProvider(id: string): ManualAiProvider | undefined {
+  return readManualProviders().find((p) => p.id === id);
+}
+
+export function allProviderOptions(): AiProviderOption[] {
+  return [...AI_PROVIDERS, ...readManualProviders().map(manualProviderOption)];
+}
+
+export function enabledProviderOptions(): AiProviderOption[] {
+  return [...AI_PROVIDERS, ...readManualProviders().filter((p) => p.enabled).map(manualProviderOption)];
+}
+
 export function providerInfo(id: string): AiProviderOption {
-  return AI_PROVIDERS.find((p) => p.id === id) ?? AI_PROVIDERS[0];
+  const builtIn = AI_PROVIDERS.find((p) => p.id === id);
+  if (builtIn) return builtIn;
+  const manual = getManualProvider(id);
+  if (manual) return manualProviderOption(manual);
+  return AI_PROVIDERS[0];
+}
+
+export function isBuiltInAiProvider(value: unknown): value is AiProvider {
+  return typeof value === "string" && AI_PROVIDERS.some((p) => p.id === value);
 }
 
 export function isAiProvider(value: unknown): value is AiProvider {
-  return typeof value === "string" && AI_PROVIDERS.some((p) => p.id === value);
+  if (typeof value !== "string") return false;
+  if (isBuiltInAiProvider(value)) return true;
+  return typeof window !== "undefined" && Boolean(getManualProvider(value));
 }
 
 export function modelsForProvider(id: string): AiModelOption[] {
@@ -100,7 +197,116 @@ export function modelsForProvider(id: string): AiModelOption[] {
 }
 
 export function defaultModelFor(id: string): string {
-  return modelsForProvider(id)[0]?.id ?? "gpt-4o-mini";
+  const first = modelsForProvider(id)[0]?.id;
+  if (first) return first;
+  return id.startsWith("manual_") ? "" : "gpt-4o-mini";
+}
+
+export type ManualProviderInput = {
+  name: string;
+  baseUrl: string;
+  format: AiProviderFormat;
+  models: string[];
+  enabled?: boolean;
+};
+
+export function saveManualProvider(
+  input: ManualProviderInput,
+  editingId?: string,
+): { ok: true; provider: ManualAiProvider } | { ok: false; error: string } {
+  if (typeof window === "undefined") return { ok: false, error: "المتصفح غير جاهز." };
+  const name = input.name.trim();
+  const baseUrl = normalizeBaseUrl(input.baseUrl);
+  if (!name) return { ok: false, error: "اسم المزوّد مطلوب." };
+  if (name.length > 80) return { ok: false, error: "اسم المزوّد طويل جدًا (80 حرفًا كحد أقصى)." };
+  let parsed: URL;
+  try {
+    parsed = new URL(baseUrl);
+  } catch {
+    return { ok: false, error: "رابط Base URL غير صالح." };
+  }
+  const local = parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1";
+  if (parsed.protocol !== "https:" && !(parsed.protocol === "http:" && local)) {
+    return { ok: false, error: "Base URL يجب أن يبدأ بـ https://." };
+  }
+  if (parsed.username || parsed.password || parsed.search || parsed.hash) {
+    return { ok: false, error: "Base URL لا يجب أن يحتوي بيانات دخول أو معاملات استعلام." };
+  }
+  if (input.format !== "openai" && input.format !== "gemini") {
+    return { ok: false, error: "صيغة المزوّد يجب أن تكون openai أو gemini." };
+  }
+  const models = [...new Set(
+    input.models
+      .map((m) => normalizeModelId(String(m)))
+      .filter(Boolean),
+  )].slice(0, 80);
+  const existing = readManualProviders();
+  let id = editingId && /^manual_[A-Za-z0-9._-]{1,48}$/.test(editingId) ? editingId : "";
+  if (!id) {
+    const baseSlug = name
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 28) || "provider";
+    id = `manual_${baseSlug}`;
+    let n = 2;
+    while (existing.some((p) => p.id === id)) id = `manual_${baseSlug}_${n++}`;
+  }
+  const provider: ManualAiProvider = {
+    id,
+    name,
+    baseUrl: normalizeBaseUrl(parsed.toString()),
+    format: input.format,
+    enabled: input.enabled !== false,
+    models,
+  };
+  const next = editingId
+    ? existing.map((p) => (p.id === editingId ? provider : p))
+    : [...existing, provider];
+  try {
+    if (editingId && editingId !== id) {
+      const oldKey = window.localStorage.getItem(keyStorageKey(editingId));
+      if (oldKey) window.localStorage.setItem(keyStorageKey(id), oldKey);
+      window.localStorage.removeItem(keyStorageKey(editingId));
+      window.localStorage.removeItem(availableModelsStorageKey(editingId));
+      const oldModel = window.localStorage.getItem(modelStorageKey(editingId));
+      if (oldModel) window.localStorage.setItem(modelStorageKey(id), oldModel);
+      window.localStorage.removeItem(modelStorageKey(editingId));
+      if (window.localStorage.getItem("rafiq_admin_ai_provider") === editingId) {
+        window.localStorage.setItem("rafiq_admin_ai_provider", id);
+      }
+    }
+    window.localStorage.setItem(MANUAL_PROVIDERS_STORAGE, JSON.stringify(next));
+    window.dispatchEvent(new Event(AI_CONFIG_EVENT));
+    return { ok: true, provider };
+  } catch {
+    return { ok: false, error: "تعذّر الحفظ: المتصفح يمنع التخزين المحلي." };
+  }
+}
+
+export function setManualProviderEnabled(id: string, enabled: boolean) {
+  const existing = readManualProviders();
+  writeManualProviders(existing.map((p) => (p.id === id ? { ...p, enabled } : p)));
+  if (!enabled && typeof window !== "undefined" && window.localStorage.getItem("rafiq_admin_ai_provider") === id) {
+    window.localStorage.setItem("rafiq_admin_ai_provider", "openai");
+    window.dispatchEvent(new Event(AI_CONFIG_EVENT));
+  }
+}
+
+export function deleteManualProvider(id: string) {
+  if (typeof window === "undefined") return;
+  writeManualProviders(readManualProviders().filter((p) => p.id !== id));
+  try {
+    window.localStorage.removeItem(keyStorageKey(id));
+    window.localStorage.removeItem(availableModelsStorageKey(id));
+    window.localStorage.removeItem(modelStorageKey(id));
+    if (window.localStorage.getItem("rafiq_admin_ai_provider") === id) {
+      window.localStorage.setItem("rafiq_admin_ai_provider", "openai");
+    }
+    window.dispatchEvent(new Event(AI_CONFIG_EVENT));
+  } catch {
+    /* storage disabled */
+  }
 }
 
 const AVAILABLE_MODELS_EVENT = "rafiq-available-models";
@@ -114,7 +320,9 @@ export function readAvailableModels(id: string): string[] {
     const raw = window.localStorage.getItem(availableModelsStorageKey(id));
     if (!raw) return [];
     const parsed = JSON.parse(raw) as unknown;
-    return Array.isArray(parsed) ? parsed.map((v) => String(v)).filter(Boolean) : [];
+    return Array.isArray(parsed)
+      ? [...new Set(parsed.map((v) => normalizeModelId(String(v))).filter(Boolean))]
+      : [];
   } catch {
     return [];
   }
@@ -122,9 +330,11 @@ export function readAvailableModels(id: string): string[] {
 
 export function saveAvailableModels(id: AiProvider, ids: string[]) {
   try {
-    if (ids.length) window.localStorage.setItem(availableModelsStorageKey(id), JSON.stringify(ids));
+    const normalized = [...new Set(ids.map((v) => normalizeModelId(v)).filter(Boolean))];
+    if (normalized.length) window.localStorage.setItem(availableModelsStorageKey(id), JSON.stringify(normalized));
     else window.localStorage.removeItem(availableModelsStorageKey(id));
     window.dispatchEvent(new Event(AVAILABLE_MODELS_EVENT));
+    window.dispatchEvent(new Event(AI_CONFIG_EVENT));
   } catch {
     /* storage disabled — the session still works */
   }
@@ -149,7 +359,7 @@ export function useAvailableModels(): [Record<string, string[]>, (provider: AiPr
   useEffect(() => {
     const load = () => {
       const out: Record<string, string[]> = {};
-      for (const p of AI_PROVIDERS) {
+      for (const p of allProviderOptions()) {
         const ids = readAvailableModels(p.id);
         if (ids.length) out[p.id] = ids;
       }
@@ -158,9 +368,11 @@ export function useAvailableModels(): [Record<string, string[]>, (provider: AiPr
     load();
     window.addEventListener("storage", load);
     window.addEventListener(AVAILABLE_MODELS_EVENT, load);
+    window.addEventListener(AI_CONFIG_EVENT, load);
     return () => {
       window.removeEventListener("storage", load);
       window.removeEventListener(AVAILABLE_MODELS_EVENT, load);
+      window.removeEventListener(AI_CONFIG_EVENT, load);
     };
   }, []);
   const update = useCallback((provider: AiProvider, ids: string[]) => {
@@ -185,13 +397,15 @@ const modelStorageKey = (provider: string) => `rafiq_admin_model_${provider}`;
 
 export function saveAiChoice(provider: AiProvider, model: string, apiKey?: string) {
   try {
+    const normalized = normalizeModelId(model);
     window.localStorage.setItem(PROVIDER_STORAGE, provider);
-    window.localStorage.setItem(modelStorageKey(provider), model);
+    window.localStorage.setItem(modelStorageKey(provider), normalized);
     if (apiKey !== undefined) {
       const value = apiKey.trim();
       if (value) window.localStorage.setItem(keyStorageKey(provider), value);
       else window.localStorage.removeItem(keyStorageKey(provider));
     }
+    window.dispatchEvent(new Event(AI_CONFIG_EVENT));
   } catch {
     /* storage disabled — the session still works */
   }
@@ -271,17 +485,28 @@ function toBase64(bytes: Uint8Array) {
   return btoa(binary);
 }
 
-async function readError(err: unknown): Promise<{ message: string; keyProblem: boolean }> {
-  const payload = err as { message?: string; context?: Response };
+async function readError(err: unknown, model?: string): Promise<{ message: string; keyProblem: boolean }> {
+  const payload = err as { message?: string; context?: Response; status?: number };
   let message = payload?.message ?? "تعذّر الاتصال بالوكيل.";
+  let detail = "";
+  let status = payload?.status ?? 0;
   if (payload?.context && typeof payload.context.json === "function") {
+    if (typeof payload.context.status === "number") status = payload.context.status;
     try {
-      const body = (await payload.context.clone().json()) as { message?: string; error?: string };
+      const body = (await payload.context.clone().json()) as { message?: string; error?: string; detail?: string; model?: string };
+      detail = String(body?.detail ?? body?.error ?? "").trim();
       if (body?.message) message = body.message;
+      else if (detail) message = detail;
+      if (body?.model && !model) model = body.model;
     } catch {
       /* keep generic message */
     }
   }
+  const trace: string[] = [];
+  if (status) trace.push(`رمز HTTP: ${status}`);
+  if (model) trace.push(`النموذج المستخدم: ${model}`);
+  if (detail && !message.includes(detail)) trace.push(`تفاصيل المزوّد: ${detail}`);
+  if (trace.length) message = `${message}\n${trace.join(" · ")}`;
   return {
     message,
     keyProblem: /429|401|403|quota|exhausted|invalid.*key|api key|المفتاح المدخل غير صالح|انتهت صلاحية|مفتاح .*غير مهيأ/.test(message),
@@ -365,50 +590,59 @@ export function AgentChat({
       setKeyHydrated(true);
       return;
     }
-    try {
-      const loaded: Record<string, string> = {};
-      for (const p of AI_PROVIDERS) {
-        const value = window.localStorage.getItem(keyStorageKey(p.id));
-        if (value) loaded[p.id] = value;
-      }
-      // Migrate the single OpenAI key saved by older builds.
-      const legacy = window.localStorage.getItem(LEGACY_KEY_STORAGE);
-      if (legacy && !loaded.openai) {
-        loaded.openai = legacy;
-        window.localStorage.setItem(keyStorageKey("openai"), legacy);
-        window.localStorage.removeItem(LEGACY_KEY_STORAGE);
-      }
-      setKeys(loaded);
-      const savedProvider = window.localStorage.getItem(PROVIDER_STORAGE);
-      if (isAiProvider(savedProvider) && !isAiProvider(providerProp)) {
-        setProvider(savedProvider);
-        const savedModel = window.localStorage.getItem(modelStorageKey(savedProvider));
-        if (savedModel && modelOptionsFor(savedProvider, readAvailableModels(savedProvider)).some((m) => m.id === savedModel)) {
-          setModel(savedModel);
+    const load = () => {
+      try {
+        const loaded: Record<string, string> = {};
+        for (const p of allProviderOptions()) {
+          const value = window.localStorage.getItem(keyStorageKey(p.id));
+          if (value) loaded[p.id] = value;
         }
-      } else {
-        const fallbackProvider = providerProp ?? "openai";
-        const savedModel = window.localStorage.getItem(modelStorageKey(fallbackProvider));
-        if (savedModel && modelOptionsFor(fallbackProvider, readAvailableModels(fallbackProvider)).some((m) => m.id === savedModel)) {
-          setModel(savedModel);
+        // Migrate the single OpenAI key saved by older builds.
+        const legacy = window.localStorage.getItem(LEGACY_KEY_STORAGE);
+        if (legacy && !loaded.openai) {
+          loaded.openai = legacy;
+          window.localStorage.setItem(keyStorageKey("openai"), legacy);
+          window.localStorage.removeItem(LEGACY_KEY_STORAGE);
         }
+        setKeys(loaded);
+        const savedProvider = window.localStorage.getItem(PROVIDER_STORAGE);
+        if (isAiProvider(savedProvider) && !isAiProvider(providerProp)) {
+          setProvider(savedProvider);
+          const savedModel = normalizeModelId(window.localStorage.getItem(modelStorageKey(savedProvider)) ?? "");
+          if (savedModel && modelOptionsFor(savedProvider, readAvailableModels(savedProvider)).some((m) => m.id === savedModel)) {
+            setModel(savedModel);
+          }
+        } else {
+          const fallbackProvider = providerProp ?? "openai";
+          const savedModel = normalizeModelId(window.localStorage.getItem(modelStorageKey(fallbackProvider)) ?? "");
+          if (savedModel && modelOptionsFor(fallbackProvider, readAvailableModels(fallbackProvider)).some((m) => m.id === savedModel)) {
+            setModel(savedModel);
+          }
+        }
+      } catch {
+        /* storage disabled — the session still works */
       }
-    } catch {
-      /* storage disabled — the session still works */
-    }
+    };
+    load();
     setKeyHydrated(true);
+    window.addEventListener(AI_CONFIG_EVENT, load);
+    window.addEventListener("storage", load);
+    return () => {
+      window.removeEventListener(AI_CONFIG_EVENT, load);
+      window.removeEventListener("storage", load);
+    };
   }, [apiKeyProp, providerProp]);
 
   useEffect(() => {
     if (!keyHydrated || apiKeyProp !== undefined) return;
     try {
-      for (const p of AI_PROVIDERS) {
+      for (const p of allProviderOptions()) {
         const value = (keys[p.id] ?? "").trim();
         if (value) window.localStorage.setItem(keyStorageKey(p.id), value);
         else window.localStorage.removeItem(keyStorageKey(p.id));
       }
       window.localStorage.setItem(PROVIDER_STORAGE, provider);
-      window.localStorage.setItem(modelStorageKey(provider), model);
+      window.localStorage.setItem(modelStorageKey(provider), normalizeModelId(model));
     } catch {
       /* ignore */
     }
@@ -514,21 +748,57 @@ export function AgentChat({
       }
 
       try {
+        const storedProvider = window.localStorage.getItem(PROVIDER_STORAGE);
+        const liveProvider = isAiProvider(providerProp)
+          ? providerProp
+          : isAiProvider(storedProvider)
+            ? storedProvider
+            : effectiveProvider;
+        const liveKey = (
+          apiKeyProp !== undefined
+            ? apiKeyProp
+            : (window.localStorage.getItem(keyStorageKey(liveProvider)) ?? keys[liveProvider] ?? "")
+        ).trim();
+        const propModel = providerProp && modelProp && providerProp === liveProvider ? modelProp : "";
+        const liveModel = normalizeModelId(
+          propModel ||
+            window.localStorage.getItem(modelStorageKey(liveProvider)) ||
+            (liveProvider === effectiveProvider ? effectiveModel : "") ||
+            defaultModelFor(liveProvider),
+        );
+        const liveManual = getManualProvider(liveProvider);
+        console.info("[ai-chat-send]", {
+          provider: liveProvider,
+          model: liveModel,
+          hasKey: Boolean(liveKey),
+          customBaseUrl: liveManual?.baseUrl ?? null,
+        });
         const body: Record<string, unknown> = {
           message: text,
           history: history.slice(-12),
           context,
-          provider: effectiveProvider,
-          model: effectiveModel,
+          provider: liveProvider,
+          model: liveModel,
           ...(effectiveMock ? { mock: true } : {}),
-          ...(effectiveKey.trim() ? { apiKey: effectiveKey.trim() } : {}),
+          ...(liveKey ? { apiKey: liveKey } : {}),
+          ...(liveManual
+            ? {
+                customProvider: {
+                  id: liveManual.id,
+                  name: liveManual.name,
+                  baseUrl: liveManual.baseUrl,
+                  format: liveManual.format,
+                  enabled: liveManual.enabled,
+                },
+              }
+            : {}),
           ...(attachment
             ? { fileBase64: attachment.base64, fileMime: attachment.mime, fileName: attachment.name }
             : {}),
         };
         const { data, error: fnError } = await supabase.functions.invoke("curriculum-agent", { body });
         if (fnError) {
-          const detail = await readError(fnError);
+          const detail = await readError(fnError, liveModel);
           setMessages((prev) => [
             ...prev,
             {
@@ -557,7 +827,7 @@ export function AgentChat({
         });
         if (actions.length) onActions?.(actions);
       } catch (err) {
-        const detail = await readError(err);
+        const detail = await readError(err, normalizeModelId(effectiveModel));
         setError(detail.message);
         setMessages((prev) => [...prev, { id: nextId(), role: "assistant", content: detail.message, actions: [], error: true }]);
       } finally {
@@ -568,7 +838,7 @@ export function AgentChat({
         if (fileRef.current) fileRef.current.value = "";
       }
     },
-    [attachment, context, conversationId, effectiveKey, effectiveMock, effectiveModel, effectiveProvider, input, messages, onActions, persistMessage, preview, sending],
+    [apiKeyProp, attachment, context, conversationId, effectiveMock, effectiveModel, effectiveProvider, input, keys, messages, modelProp, onActions, persistMessage, preview, providerProp, sending],
   );
 
   // The lessons board and studio can hand over a ready prompt via ?prompt=.
@@ -647,7 +917,7 @@ export function AgentChat({
               }}
               className="rounded-lg border border-white/10 bg-[#111821] px-2 py-1.5 text-[11px] font-bold text-exec-text focus:outline-none focus:ring-2 focus:ring-exec-gold/40"
             >
-              {AI_PROVIDERS.map((p) => (
+              {enabledProviderOptions().map((p) => (
                 <option key={p.id} value={p.id}>{p.label}</option>
               ))}
             </select>

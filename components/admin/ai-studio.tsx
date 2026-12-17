@@ -3,18 +3,24 @@
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import {
   AgentChat,
-  AI_PROVIDERS,
+  AI_CONFIG_EVENT,
+  allProviderOptions,
   defaultModelFor,
+  enabledProviderOptions,
+  getManualProvider,
   isAiProvider,
   keyStorageKey,
   modelOptionsFor,
   modelsForProvider,
+  normalizeModelId,
   providerInfo,
   readAvailableModels,
   saveAiChoice,
+  saveAvailableModels,
   useAvailableModels,
   type AiProvider,
 } from "@/components/admin/agent-chat";
+import { AiProviderManager } from "@/components/admin/ai-provider-manager";
 import { supabase } from "@/lib/supabase";
 import { validateCurriculumBundle, type AuditResult } from "@/lib/curriculum/validator";
 import type { CurriculumBundle } from "@/lib/curriculum/validator";
@@ -221,7 +227,7 @@ export function AiStudio({ preview = false }: { preview?: boolean }) {
   const providerModels = modelOptionsFor(provider, available[provider]);
   const trimmedKeys = useMemo(() => {
     const out: Record<string, string> = {};
-    for (const p of AI_PROVIDERS) {
+    for (const p of allProviderOptions()) {
       const value = (apiKeys[p.id] ?? "").trim();
       if (value) out[p.id] = value;
     }
@@ -230,62 +236,88 @@ export function AiStudio({ preview = false }: { preview?: boolean }) {
   const dirty =
     provider !== saved.provider ||
     model !== saved.model ||
-    AI_PROVIDERS.some((p) => (trimmedKeys[p.id] ?? "") !== (saved.apiKeys[p.id] ?? ""));
+    allProviderOptions().some((p) => (trimmedKeys[p.id] ?? "") !== (saved.apiKeys[p.id] ?? ""));
 
   function chooseProvider(next: AiProvider) {
     if (next !== provider) setKeyCheck({ kind: "idle" });
     setProvider(next);
-    setModel(modelOptionsFor(next, available[next])[0]?.id ?? defaultModelFor(next));
+    let stored: string | null = null;
+    try {
+      stored = window.localStorage.getItem(modelStorageKey(next));
+    } catch {
+      /* ignore */
+    }
+    const normalizedStored = normalizeModelId(stored ?? "");
+    const options = modelOptionsFor(next, available[next]);
+    setModel(
+      normalizedStored && options.some((m) => m.id === normalizedStored)
+        ? normalizedStored
+        : (options[0]?.id ?? defaultModelFor(next)),
+    );
     setSaveNotice(null);
   }
   function chooseModel(next: string) {
-    setModel(next);
+    setModel(normalizeModelId(next));
     setSaveNotice(null);
   }
 
   // Restore the saved provider, model and per-provider keys after mount
   // (localStorage is not available during SSR of the static export).
   useEffect(() => {
-    try {
-      const loaded: Record<string, string> = {};
-      for (const p of AI_PROVIDERS) {
-        const stored = window.localStorage.getItem(keyStorageKey(p.id));
-        if (stored) loaded[p.id] = stored;
+    const load = () => {
+      try {
+        const loaded: Record<string, string> = {};
+        for (const p of allProviderOptions()) {
+          const stored = window.localStorage.getItem(keyStorageKey(p.id));
+          if (stored) loaded[p.id] = stored;
+        }
+        // Migrate the single OpenAI key saved by older builds.
+        const legacy = window.localStorage.getItem(LEGACY_KEY_STORAGE);
+        if (legacy && !loaded.openai) {
+          loaded.openai = legacy;
+          window.localStorage.setItem(keyStorageKey("openai"), legacy);
+          window.localStorage.removeItem(LEGACY_KEY_STORAGE);
+        }
+        setApiKeys(loaded);
+        const savedProvider = window.localStorage.getItem(PROVIDER_STORAGE);
+        const nextProvider: AiProvider = isAiProvider(savedProvider) ? savedProvider : "openai";
+        setProvider(nextProvider);
+        const savedModel = normalizeModelId(window.localStorage.getItem(modelStorageKey(nextProvider)) ?? "");
+        const options = modelOptionsFor(nextProvider, readAvailableModels(nextProvider));
+        const nextModel =
+          savedModel && options.some((m) => m.id === savedModel)
+            ? savedModel
+            : (options[0]?.id ?? defaultModelFor(nextProvider));
+        setModel(nextModel);
+        setSaved({ provider: nextProvider, model: nextModel, apiKeys: loaded });
+      } catch {
+        /* private mode / storage disabled — the field still works for this session */
       }
-      // Migrate the single OpenAI key saved by older builds.
-      const legacy = window.localStorage.getItem(LEGACY_KEY_STORAGE);
-      if (legacy && !loaded.openai) {
-        loaded.openai = legacy;
-        window.localStorage.setItem(keyStorageKey("openai"), legacy);
-        window.localStorage.removeItem(LEGACY_KEY_STORAGE);
-      }
-      setApiKeys(loaded);
-      const savedProvider = window.localStorage.getItem(PROVIDER_STORAGE);
-      const nextProvider: AiProvider = isAiProvider(savedProvider) ? savedProvider : "openai";
-      setProvider(nextProvider);
-      const savedModel = window.localStorage.getItem(modelStorageKey(nextProvider));
-      const options = modelOptionsFor(nextProvider, readAvailableModels(nextProvider));
-      const nextModel =
-        savedModel && options.some((m) => m.id === savedModel)
-          ? savedModel
-          : (options[0]?.id ?? defaultModelFor(nextProvider));
-      setModel(nextModel);
-      setSaved({ provider: nextProvider, model: nextModel, apiKeys: loaded });
-    } catch {
-      /* private mode / storage disabled — the field still works for this session */
-    }
+    };
+    load();
+    window.addEventListener(AI_CONFIG_EVENT, load);
+    window.addEventListener("storage", load);
+    return () => {
+      window.removeEventListener(AI_CONFIG_EVENT, load);
+      window.removeEventListener("storage", load);
+    };
   }, []);
 
   function saveSettings() {
+    const normalized = normalizeModelId(model);
+    if (!normalized) {
+      setSaveNotice({ kind: "error", text: "أدخل معرّف نموذج صالحاً أولاً." });
+      return;
+    }
     try {
-      for (const p of AI_PROVIDERS) {
+      for (const p of allProviderOptions()) {
         const value = (apiKeys[p.id] ?? "").trim();
         if (value) window.localStorage.setItem(keyStorageKey(p.id), value);
         else window.localStorage.removeItem(keyStorageKey(p.id));
       }
-      window.localStorage.setItem(PROVIDER_STORAGE, provider);
-      window.localStorage.setItem(modelStorageKey(provider), model);
-      setSaved({ provider, model, apiKeys: trimmedKeys });
+      setModel(normalized);
+      saveAiChoice(provider, normalized, apiKeys[provider]?.trim() || undefined);
+      setSaved({ provider, model: normalized, apiKeys: trimmedKeys });
       setSaveNotice({ kind: "ok", text: "تم حفظ التعديلات في هذا المتصفح." });
     } catch {
       setSaveNotice({ kind: "error", text: "تعذّر الحفظ: المتصفح يمنع التخزين المحلي." });
@@ -294,18 +326,37 @@ export function AiStudio({ preview = false }: { preview?: boolean }) {
 
   async function checkProviderKey() {
     const target = provider;
+    const trimmed = apiKey.trim();
+    const targetManual = getManualProvider(target);
+    let storedKey = "";
+    try {
+      storedKey = window.localStorage.getItem(keyStorageKey(target))?.trim() ?? "";
+    } catch {
+      /* ignore */
+    }
+    const keyForCheck = trimmed || storedKey;
     setKeyCheck({ kind: "busy", provider: target });
     try {
       const body: Record<string, unknown> = { action: "check_key", provider: target };
-      if (apiKey.trim()) body.apiKey = apiKey.trim();
+      if (keyForCheck) body.apiKey = keyForCheck;
+      if (targetManual) {
+        body.customProvider = {
+          id: targetManual.id,
+          name: targetManual.name,
+          baseUrl: targetManual.baseUrl,
+          format: targetManual.format,
+          enabled: targetManual.enabled,
+        };
+      }
       const { data, error: fnError } = await supabase.functions.invoke("curriculum-agent", { body });
       if (fnError) {
         const payload = fnError as { message?: string; context?: Response };
         let message = payload?.message ?? "تعذّر الاتصال بالدالة.";
         if (payload?.context && typeof payload.context.clone === "function") {
           try {
-            const parsed = (await payload.context.clone().json()) as { message?: string };
+            const parsed = (await payload.context.clone().json()) as { message?: string; detail?: string };
             if (parsed?.message) message = parsed.message;
+            if (parsed?.detail && !message.includes(parsed.detail)) message = `${message}\nتفاصيل المزوّد: ${parsed.detail}`;
           } catch {
             /* keep generic message */
           }
@@ -317,22 +368,21 @@ export function AiStudio({ preview = false }: { preview?: boolean }) {
         setKeyCheck({ kind: "error", provider: target, message: String(data?.message ?? "المفتاح غير صالح.") });
         return;
       }
-      const models = Array.isArray(data.models) ? data.models.map((m: unknown) => String(m)) : [];
+      const models: string[] = Array.isArray(data.models)
+        ? data.models.map((m: unknown) => normalizeModelId(String(m))).filter(Boolean)
+        : [];
       if (models.length) updateAvailable(target, models);
       // A working key is saved right away, with a model that key can actually use.
-      const trimmed = apiKey.trim();
-      const nextModel = models.length
-        ? models.includes(model)
-          ? model
-          : models[0]
-        : model;
+      const options = modelOptionsFor(target, models.length ? models : available[target]);
+      const current = normalizeModelId(model);
+      const nextModel = options.some((m) => m.id === current) ? current : (options[0]?.id ?? defaultModelFor(target));
       try {
-        if (trimmed) window.localStorage.setItem(keyStorageKey(target), trimmed);
-        if (target === provider) {
-          saveAiChoice(target, nextModel, trimmed || undefined);
+        if (keyForCheck) window.localStorage.setItem(keyStorageKey(target), keyForCheck);
+        if (target === provider && nextModel) {
+          saveAiChoice(target, nextModel, keyForCheck || undefined);
           setModel(nextModel);
           const nextKeys = { ...trimmedKeys };
-          if (trimmed) nextKeys[target] = trimmed;
+          if (keyForCheck) nextKeys[target] = keyForCheck;
           else delete nextKeys[target];
           setSaved({ provider: target, model: nextModel, apiKeys: nextKeys });
           setSaveNotice({
@@ -671,7 +721,7 @@ export function AiStudio({ preview = false }: { preview?: boolean }) {
               <div>
                 <p className="mb-1.5 text-xs text-exec-muted">المزوّد</p>
                 <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
-                  {AI_PROVIDERS.map((p) => (
+                  {enabledProviderOptions().map((p) => (
                     <button
                       key={p.id}
                       type="button"
@@ -685,6 +735,7 @@ export function AiStudio({ preview = false }: { preview?: boolean }) {
                   ))}
                 </div>
               </div>
+              <AiProviderManager />
               <div>
                 <p className="mb-1.5 text-xs text-exec-muted">
                   النموذج — {currentProvider.label}

@@ -197,7 +197,7 @@ test("Gemini generation uses its native URL, header and JSON mode", async () => 
   assert.equal(res.status, 200);
   assert.equal(res.body.mode, "gemini");
   assert.equal(res.body.model, "gemini-2.0-flash");
-  assert.equal(last().url, "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent");
+  assert.equal(last().url, "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=AIza-test");
   assert.equal(last().headers["x-goog-api-key"], "AIza-test");
   assert.equal(last().body.generationConfig.responseMimeType, "application/json");
 });

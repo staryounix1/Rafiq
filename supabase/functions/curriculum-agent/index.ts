@@ -16,11 +16,11 @@
 // Response: { mode, model, reply, actions: [{ tool, summary, ok, detail? }] }
 
 import {
-  PROVIDERS,
   ProviderError,
   assertToolsSupported,
   chat,
   checkKey,
+  resolveProviderInfo,
   extractTextFromFile,
   missingKeyMessage,
   providerErrorMessage,
@@ -661,44 +661,56 @@ async function handle(req: Request, env: Env): Promise<Response> {
     return json(403, { error: "admin_required", message: "هذه الدالة مخصّصة لمشرفي المنصة فقط." });
   }
 
-  const provider = resolveProvider(body.provider);
-  if (!provider) {
-    return json(400, { error: "unknown_provider", message: "مزوّد الذكاء الاصطناعي غير معروف — اختر مزوّداً من إعدادات الذكاء الاصطناعي." });
+  const resolvedProvider = resolveProviderInfo(body.provider, body.customProvider);
+  if (!resolvedProvider.ok) {
+    return json(400, { error: resolvedProvider.error, message: resolvedProvider.message });
   }
-  const providerInfo = PROVIDERS[provider];
-  const model = resolveModel(provider, body.model);
+  const providerInfo = resolvedProvider.info;
+  const provider = providerInfo.id;
+  const model = resolveModel(provider, body.model, providerInfo);
 
   const providerErrorResponse = (err: ProviderError) => {
+    const kind = err.kind === "key" ? "key" : err.kind === "quota" ? "quota" : err.kind === "files_unsupported" ? "files_unsupported" : "other";
+    const message = providerErrorMessage(kind, provider, err.status, providerInfo.label);
+    const detail = err.detail ? `${err.detail} (HTTP ${err.status} · model: ${model})` : `HTTP ${err.status} · model: ${model}`;
     if (err.kind === "files_unsupported") {
       return json(422, {
         ok: false,
         error: "source_extract_unsupported",
-        message: providerErrorMessage("files_unsupported", provider, err.status),
+        status: err.status,
+        model,
+        message,
+        detail,
       });
     }
-    const status = err.kind === "key" ? 401 : err.kind === "quota" ? 429 : 502;
+    const status = err.kind === "key" ? 401 : err.kind === "quota" ? 429 : err.status >= 400 && err.status < 600 ? err.status : 502;
     const error = err.kind === "quota" ? `${provider}_quota` : `${provider}_error`;
     return json(status, {
       ok: false,
       error,
-      message: providerErrorMessage(err.kind === "key" ? "key" : err.kind === "quota" ? "quota" : "other", provider, err.status),
-      ...(err.detail ? { detail: err.detail } : {}),
+      status: err.status,
+      model,
+      message,
+      detail,
     });
   };
 
   const apiKey =
-    body.apiKey?.trim() || req.headers.get("x-custom-api-key")?.trim() || env.get(providerInfo.envKey) || "";
+    body.apiKey?.trim() ||
+    req.headers.get("x-custom-api-key")?.trim() ||
+    (providerInfo.envKey ? env.get(providerInfo.envKey) : "") ||
+    "";
 
   if (body.action === "check_key") {
     if (!apiKey) {
       return json(503, {
         ok: false,
         error: `${provider}_key_missing`,
-        message: missingKeyMessage(provider),
+        message: missingKeyMessage(provider, providerInfo.label),
       });
     }
     try {
-      const models = await checkKey({ provider, apiKey });
+      const models = await checkKey({ provider, apiKey, providerInfo });
       return json(200, { ok: true, provider, models });
     } catch (err) {
       if (err instanceof ProviderError) return providerErrorResponse(err);
@@ -721,7 +733,7 @@ async function handle(req: Request, env: Env): Promise<Response> {
     return json(503, {
       ok: false,
       error: `${provider}_key_missing`,
-      message: missingKeyMessage(provider),
+      message: missingKeyMessage(provider, providerInfo.label),
     });
   }
 
@@ -740,6 +752,7 @@ async function handle(req: Request, env: Env): Promise<Response> {
     try {
       attachmentText = await extractTextFromFile({
         provider,
+        providerInfo,
         apiKey,
         model,
         file: {
@@ -780,6 +793,7 @@ async function handle(req: Request, env: Env): Promise<Response> {
     try {
       result = await chat({
         provider,
+        providerInfo,
         apiKey,
         model,
         messages,
