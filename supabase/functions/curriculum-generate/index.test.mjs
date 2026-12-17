@@ -123,7 +123,7 @@ test("key priority: body > header > env secret", async () => {
   assert.equal(last().auth, "Bearer sk-body-only");
 });
 
-test("model: gpt-4o forwarded, unknown model falls back to gpt-4o-mini", async () => {
+test("model: any valid model id from the available list is forwarded, missing or malformed falls back to gpt-4o-mini", async () => {
   reply = ok;
   await call({ lessonId: "m1", sourceText: BENCH, apiKey: "sk-x", model: "gpt-4o" });
   assert.equal(last().body.model, "gpt-4o");
@@ -132,6 +132,9 @@ test("model: gpt-4o forwarded, unknown model falls back to gpt-4o-mini", async (
   assert.equal(last().body.model, "gpt-4o-mini");
 
   await call({ lessonId: "m3", sourceText: BENCH, apiKey: "sk-x", model: "gpt-3.5-turbo" });
+  assert.equal(last().body.model, "gpt-3.5-turbo");
+
+  await call({ lessonId: "m4", sourceText: BENCH, apiKey: "sk-x", model: "bad model!" });
   assert.equal(last().body.model, "gpt-4o-mini");
 });
 

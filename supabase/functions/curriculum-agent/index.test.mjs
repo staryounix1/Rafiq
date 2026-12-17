@@ -236,6 +236,10 @@ test("key priority: body > header > env secret, and model is forwarded", async (
   requests.length = 0;
   await call({ message: "ج", model: "unknown-model" });
   assert.equal(openaiRequests()[0].headers.Authorization, "Bearer sk-env");
+  assert.equal(openaiRequests()[0].body.model, "unknown-model");
+
+  requests.length = 0;
+  await call({ message: "د", model: "bad model!" });
   assert.equal(openaiRequests()[0].body.model, "gpt-4o-mini");
 });
 

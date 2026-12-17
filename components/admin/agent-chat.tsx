@@ -103,6 +103,81 @@ export function defaultModelFor(id: string): string {
   return modelsForProvider(id)[0]?.id ?? "gpt-4o-mini";
 }
 
+const AVAILABLE_MODELS_EVENT = "rafiq-available-models";
+
+export function availableModelsStorageKey(id: string): string {
+  return `rafiq_admin_available_models_${id}`;
+}
+
+export function readAvailableModels(id: string): string[] {
+  try {
+    const raw = window.localStorage.getItem(availableModelsStorageKey(id));
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    return Array.isArray(parsed) ? parsed.map((v) => String(v)).filter(Boolean) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveAvailableModels(id: AiProvider, ids: string[]) {
+  try {
+    if (ids.length) window.localStorage.setItem(availableModelsStorageKey(id), JSON.stringify(ids));
+    else window.localStorage.removeItem(availableModelsStorageKey(id));
+    window.dispatchEvent(new Event(AVAILABLE_MODELS_EVENT));
+  } catch {
+    /* storage disabled — the session still works */
+  }
+}
+
+export function modelOptionsFor(id: string, available?: string[]): AiModelOption[] {
+  const builtIn = modelsForProvider(id);
+  if (!available || available.length === 0) return builtIn;
+  const seen = new Set<string>();
+  const options: AiModelOption[] = [];
+  for (const modelId of available) {
+    if (seen.has(modelId)) continue;
+    seen.add(modelId);
+    const known = builtIn.find((m) => m.id === modelId);
+    options.push(known ?? { id: modelId, label: modelId, hint: "متاح لمفتاحك — من قائمة النماذج التي رجعها المزوّد" });
+  }
+  for (const m of builtIn) {
+    if (!seen.has(m.id)) options.push(m);
+  }
+  return options;
+}
+
+export function useAvailableModels(): [Record<string, string[]>, (provider: AiProvider, ids: string[]) => void] {
+  const [available, setAvailable] = useState<Record<string, string[]>>({});
+  useEffect(() => {
+    const load = () => {
+      const out: Record<string, string[]> = {};
+      for (const p of AI_PROVIDERS) {
+        const ids = readAvailableModels(p.id);
+        if (ids.length) out[p.id] = ids;
+      }
+      setAvailable(out);
+    };
+    load();
+    window.addEventListener("storage", load);
+    window.addEventListener(AVAILABLE_MODELS_EVENT, load);
+    return () => {
+      window.removeEventListener("storage", load);
+      window.removeEventListener(AVAILABLE_MODELS_EVENT, load);
+    };
+  }, []);
+  const update = useCallback((provider: AiProvider, ids: string[]) => {
+    saveAvailableModels(provider, ids);
+    setAvailable((prev) => {
+      const next = { ...prev };
+      if (ids.length) next[provider] = ids;
+      else delete next[provider];
+      return next;
+    });
+  }, []);
+  return [available, update];
+}
+
 export function keyStorageKey(id: string): string {
   return `rafiq_admin_key_${id}`;
 }
@@ -238,6 +313,7 @@ export function AgentChat({
 
   const [provider, setProvider] = useState<AiProvider>(isAiProvider(providerProp) ? providerProp : "openai");
   const [keys, setKeys] = useState<Record<string, string>>({});
+  const [available] = useAvailableModels();
   const [model, setModel] = useState<string>(
     modelProp && modelsForProvider(providerProp ?? "openai").some((m) => m.id === modelProp)
       ? modelProp
@@ -254,15 +330,24 @@ export function AgentChat({
   const effectiveMock = preview ? true : mock;
   const effectiveProvider: AiProvider = isAiProvider(providerProp) ? providerProp : provider;
   const effectiveKey = apiKeyProp ?? keys[effectiveProvider] ?? "";
-  const effectiveModel = modelProp && modelsForProvider(effectiveProvider).some((m) => m.id === modelProp) ? modelProp : model;
+  const modelOptions = useMemo(
+    () => modelOptionsFor(effectiveProvider, available[effectiveProvider]),
+    [effectiveProvider, available],
+  );
+  const effectiveModel =
+    modelProp && modelOptions.some((m) => m.id === modelProp)
+      ? modelProp
+      : modelOptions.some((m) => m.id === model)
+        ? model
+        : (modelOptions[0]?.id ?? defaultModelFor(effectiveProvider));
 
   useEffect(() => {
     if (isAiProvider(providerProp)) setProvider(providerProp);
   }, [providerProp]);
 
   useEffect(() => {
-    if (modelProp && modelsForProvider(effectiveProvider).some((m) => m.id === modelProp)) setModel(modelProp);
-  }, [modelProp, effectiveProvider]);
+    if (modelProp && modelOptions.some((m) => m.id === modelProp)) setModel(modelProp);
+  }, [modelProp, modelOptions]);
 
   useEffect(() => {
     if (apiKeyProp !== undefined) {
@@ -287,10 +372,15 @@ export function AgentChat({
       if (isAiProvider(savedProvider) && !isAiProvider(providerProp)) {
         setProvider(savedProvider);
         const savedModel = window.localStorage.getItem(modelStorageKey(savedProvider));
-        if (savedModel && modelsForProvider(savedProvider).some((m) => m.id === savedModel)) setModel(savedModel);
+        if (savedModel && modelOptionsFor(savedProvider, readAvailableModels(savedProvider)).some((m) => m.id === savedModel)) {
+          setModel(savedModel);
+        }
       } else {
-        const savedModel = window.localStorage.getItem(modelStorageKey(providerProp ?? "openai"));
-        if (savedModel && modelsForProvider(providerProp ?? "openai").some((m) => m.id === savedModel)) setModel(savedModel);
+        const fallbackProvider = providerProp ?? "openai";
+        const savedModel = window.localStorage.getItem(modelStorageKey(fallbackProvider));
+        if (savedModel && modelOptionsFor(fallbackProvider, readAvailableModels(fallbackProvider)).some((m) => m.id === savedModel)) {
+          setModel(savedModel);
+        }
       }
     } catch {
       /* storage disabled — the session still works */
@@ -536,7 +626,13 @@ export function AgentChat({
               onChange={(e) => {
                 const next = e.target.value as AiProvider;
                 setProvider(next);
-                setModel(window.localStorage.getItem(modelStorageKey(next)) || defaultModelFor(next));
+                const options = modelOptionsFor(next, available[next]);
+                const savedModel = window.localStorage.getItem(modelStorageKey(next));
+                setModel(
+                  savedModel && options.some((m) => m.id === savedModel)
+                    ? savedModel
+                    : (options[0]?.id ?? defaultModelFor(next)),
+                );
               }}
               className="rounded-lg border border-white/10 bg-[#111821] px-2 py-1.5 text-[11px] font-bold text-exec-text focus:outline-none focus:ring-2 focus:ring-exec-gold/40"
             >
@@ -549,10 +645,17 @@ export function AgentChat({
             aria-label="النموذج"
             value={effectiveModel}
             onChange={(e) => setModel(e.target.value)}
+            title={
+              available[effectiveProvider]?.length
+                ? `النماذج المتاحة لمفتاحك (${available[effectiveProvider].length}) — فحص المفتاح في إعدادات الذكاء الاصطناعي يحدّث القائمة`
+                : "النماذج المدعومة في التطبيق"
+            }
             className="rounded-lg border border-white/10 bg-[#111821] px-2 py-1.5 text-[11px] font-bold text-exec-text focus:outline-none focus:ring-2 focus:ring-exec-gold/40"
           >
-            {modelsForProvider(effectiveProvider).map((m) => (
-              <option key={m.id} value={m.id}>{m.label}</option>
+            {modelOptions.map((m) => (
+              <option key={m.id} value={m.id} title={m.hint}>
+                {m.label}
+              </option>
             ))}
           </select>
           {!preview && apiKeyProp === undefined && (

@@ -7,8 +7,11 @@ import {
   defaultModelFor,
   isAiProvider,
   keyStorageKey,
+  modelOptionsFor,
   modelsForProvider,
   providerInfo,
+  readAvailableModels,
+  useAvailableModels,
   type AiProvider,
 } from "@/components/admin/agent-chat";
 import { supabase } from "@/lib/supabase";
@@ -205,6 +208,7 @@ export function AiStudio({ preview = false }: { preview?: boolean }) {
   const [keyCheck, setKeyCheck] = useState<
     { kind: "idle" } | { kind: "busy"; provider: AiProvider } | { kind: "ok"; provider: AiProvider; models: string[] } | { kind: "error"; provider: AiProvider; message: string }
   >({ kind: "idle" });
+  const [available, updateAvailable] = useAvailableModels();
   const keyInputRef = useRef<HTMLInputElement | null>(null);
 
   const currentProvider = providerInfo(provider);
@@ -213,7 +217,7 @@ export function AiStudio({ preview = false }: { preview?: boolean }) {
     setApiKeys((prev) => ({ ...prev, [provider]: value }));
     setSaveNotice(null);
   };
-  const providerModels = modelsForProvider(provider);
+  const providerModels = modelOptionsFor(provider, available[provider]);
   const trimmedKeys = useMemo(() => {
     const out: Record<string, string> = {};
     for (const p of AI_PROVIDERS) {
@@ -230,7 +234,7 @@ export function AiStudio({ preview = false }: { preview?: boolean }) {
   function chooseProvider(next: AiProvider) {
     if (next !== provider) setKeyCheck({ kind: "idle" });
     setProvider(next);
-    setModel(defaultModelFor(next));
+    setModel(modelOptionsFor(next, available[next])[0]?.id ?? defaultModelFor(next));
     setSaveNotice(null);
   }
   function chooseModel(next: string) {
@@ -259,10 +263,11 @@ export function AiStudio({ preview = false }: { preview?: boolean }) {
       const nextProvider: AiProvider = isAiProvider(savedProvider) ? savedProvider : "openai";
       setProvider(nextProvider);
       const savedModel = window.localStorage.getItem(modelStorageKey(nextProvider));
+      const options = modelOptionsFor(nextProvider, readAvailableModels(nextProvider));
       const nextModel =
-        savedModel && modelsForProvider(nextProvider).some((m) => m.id === savedModel)
+        savedModel && options.some((m) => m.id === savedModel)
           ? savedModel
-          : defaultModelFor(nextProvider);
+          : (options[0]?.id ?? defaultModelFor(nextProvider));
       setModel(nextModel);
       setSaved({ provider: nextProvider, model: nextModel, apiKeys: loaded });
     } catch {
@@ -312,6 +317,7 @@ export function AiStudio({ preview = false }: { preview?: boolean }) {
         return;
       }
       const models = Array.isArray(data.models) ? data.models.map((m: unknown) => String(m)) : [];
+      if (models.length) updateAvailable(target, models);
       setKeyCheck({ kind: "ok", provider: target, models });
     } catch (err) {
       setKeyCheck({
@@ -647,8 +653,13 @@ export function AiStudio({ preview = false }: { preview?: boolean }) {
                 </div>
               </div>
               <div>
-                <p className="mb-1.5 text-xs text-exec-muted">النموذج — {currentProvider.label}</p>
-                <div className="grid gap-1.5 sm:grid-cols-2">
+                <p className="mb-1.5 text-xs text-exec-muted">
+                  النموذج — {currentProvider.label}
+                  {available[provider]?.length
+                    ? ` · ${available[provider].length} نموذجاً متاحاً لمفتاحك (كلها قابلة للاختيار)`
+                    : " · افحص المفتاح لتظهر كل النماذج المتاحة له"}
+                </p>
+                <div className="grid max-h-64 gap-1.5 overflow-y-auto sm:grid-cols-2">
                   {providerModels.map((m) => (
                     <button
                       key={m.id}
@@ -747,35 +758,33 @@ export function AiStudio({ preview = false }: { preview?: boolean }) {
                     ) : (
                       <ul className="mt-1.5 flex max-h-40 flex-wrap gap-1 overflow-y-auto">
                         {keyCheck.models.map((id) => {
-                          const supported = providerModels.some((m) => m.id === id);
+                          const builtIn = modelsForProvider(currentProvider.id).some((m) => m.id === id);
                           return (
                             <li key={id}>
-                              {supported ? (
-                                <button
-                                  type="button"
-                                  onClick={() => chooseModel(id)}
-                                  aria-pressed={model === id}
-                                  className={`rounded-md border px-1.5 py-0.5 font-mono text-[10px] ${
-                                    model === id
-                                      ? "border-exec-gold/60 bg-exec-gold/20 text-exec-gold"
+                              <button
+                                type="button"
+                                onClick={() => chooseModel(id)}
+                                aria-pressed={model === id}
+                                className={`rounded-md border px-1.5 py-0.5 font-mono text-[10px] ${
+                                  model === id
+                                    ? "border-exec-gold/60 bg-exec-gold/20 text-exec-gold"
+                                    : builtIn
+                                      ? "border-emerald-400/40 bg-emerald-400/10 text-emerald-100 hover:bg-emerald-400/20"
                                       : "border-white/15 bg-white/5 text-exec-text hover:bg-white/10"
-                                  }`}
-                                  title="نموذج مدعوم في الاستوديو — اضغط لاختياره"
-                                >
-                                  {id}
-                                </button>
-                              ) : (
-                                <span className="block rounded-md border border-white/10 bg-white/[0.03] px-1.5 py-0.5 font-mono text-[10px] text-exec-muted" dir="ltr">
-                                  {id}
-                                </span>
-                              )}
+                                }`}
+                                title={builtIn ? "نموذج أساسي في التطبيق — اضغط لاختياره" : "متاح في حسابك — اضغط لاختياره"}
+                              >
+                                {id}
+                              </button>
                             </li>
                           );
                         })}
                       </ul>
                     )}
-                    {keyCheck.models.some((id) => !providerModels.some((m) => m.id === id)) && (
-                      <p className="mt-1 text-[10px] text-emerald-200/70">النماذج الذهبية قابلة للاختيار مباشرة؛ الرمادية متاحة في حسابك لكن الاستوديو لا يدعمها بعد.</p>
+                    {keyCheck.models.length > 0 && (
+                      <p className="mt-1 text-[10px] text-emerald-200/70">
+                        كل النماذج قابلة للاختيار — اضغط على النموذج ثم «حفظ التعديلات». النماذج الخضراء أساسية في التطبيق، والبقية من قائمة مزوّدك، وتظهر أيضاً في شات الوكيل.
+                      </p>
                     )}
                   </div>
                 )}

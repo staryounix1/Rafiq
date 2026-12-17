@@ -105,9 +105,15 @@ export function resolveProvider(value: unknown): ProviderId | null {
   return PROVIDER_IDS.includes(id) ? id : null;
 }
 
+const MODEL_ID_PATTERN = /^[A-Za-z0-9._:/@+-]{1,120}$/;
+
 export function resolveModel(provider: ProviderId, value: unknown): string {
   const info = PROVIDERS[provider];
-  return typeof value === "string" && info.models.includes(value) ? value : info.defaultModel;
+  if (typeof value === "string") {
+    const id = value.trim();
+    if (MODEL_ID_PATTERN.test(id)) return id;
+  }
+  return info.defaultModel;
 }
 
 export type ToolDef = {
