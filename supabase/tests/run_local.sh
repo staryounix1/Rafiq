@@ -143,6 +143,9 @@ echo "p11_lesson_plan.sql: passed"
 "${PSQL[@]}" -d rafiq -f "$ROOT/supabase/tests/p12_child_next_lesson.sql"
 echo "p12_child_next_lesson.sql: passed"
 
+"${PSQL[@]}" -d rafiq -f "$ROOT/supabase/tests/p13_teacher_copilot.sql"
+echo "p13_teacher_copilot.sql: passed"
+
 # Rollback smoke: 0016_down restores the 0013 + 0014 shape, and 0016 re-applies.
 cat > "$WORK/rollback_check_0016.sql" <<'SQL'
 do $$

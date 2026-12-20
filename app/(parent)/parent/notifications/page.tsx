@@ -6,6 +6,7 @@ import { Icon } from "@/components/icon";
 import { TopBar } from "@/components/top-bar";
 import { Screen, toneStyles } from "@/components/ui";
 import { DbAnnouncements } from "@/components/platform/db-announcements";
+import { ParentAlerts } from "@/components/platform/parent-alerts";
 import { relativeTime, useChildInsights, useParentChildren } from "@/components/platform/parent-data";
 import type { Tone } from "@/lib/data";
 
@@ -93,6 +94,7 @@ export default function NotificationsPage() {
       />
       <main className="flex-1 px-5 pb-8 pt-4">
         <DbAnnouncements />
+        <ParentAlerts />
         <div className="segmented mb-4" role="group" aria-label="تصفية الإشعارات">
           {filters.map((f) => (
             <button
